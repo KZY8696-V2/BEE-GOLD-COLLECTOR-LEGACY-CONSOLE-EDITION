@@ -4,19 +4,20 @@
 
 INCLUDE "hardware.inc"
 
-STATE_MENU     EQU 0
-STATE_PLAYING  EQU 1
-STATE_GAMEOVER EQU 2
+DEF STATE_MENU     EQU 0
+DEF STATE_PLAYING  EQU 1
+DEF STATE_GAMEOVER EQU 2
 
-LOOT_SMALL_COIN  EQU 0 ; +10
-LOOT_MED_COIN    EQU 1 ; +25
-LOOT_BIG_COIN    EQU 2 ; +40
-LOOT_GOLD_BAR    EQU 3 ; +50
-LOOT_CAGED_BABY  EQU 4 ; +75
+DEF LOOT_SMALL_COIN  EQU 0 ; +10
+DEF LOOT_MED_COIN    EQU 1 ; +25
+DEF LOOT_BIG_COIN    EQU 2 ; +40
+DEF LOOT_GOLD_BAR    EQU 3 ; +50
+DEF LOOT_CAGED_BABY  EQU 4 ; +75
 
-FRAMES_PER_SEC   EQU 60
-START_SECS       EQU 18
-OAM_BASE         EQU $FE00
+DEF FRAMES_PER_SEC   EQU 60
+DEF START_SECS       EQU 18
+DEF OAM_BASE         EQU $FE00
+DEF HUD_BUF_SIZE     EQU 64
 
 ; --- Kod ile 2BPP Pixel Art Makroları ---
 ; '.' -> Renk 0
@@ -62,6 +63,7 @@ wGameState:      DB
 wJoypad:         DB
 wPrevJoypad:     DB
 wLCDCShadow:     DB
+wHUDDirty:       DB
 
 wScrollX:        DB
 wBeeX:           DB
@@ -82,12 +84,22 @@ wSecsLeft:       DB
 
 wCurrentScore:   DW ; 16-bit mevcut tur skoru
 wHighScore:      DW ; 16-bit en yüksek skor
-wTotalScoreLo:   DB ; 24-bit toplam skor
-wTotalScoreMid:  DB
-wTotalScoreHi:   DB
+wTotalScoreLo:   DB ; 24-bit toplam skor (en düşük bayt)
+wTotalScoreMid:  DB ; 24-bit toplam skor (orta bayt)
+wTotalScoreHi:   DB ; 24-bit toplam skor (en yüksek bayt)
 
-; 5 basamaklı ASCII/tile tamponu (00000..65535)
+wSub24Lo:        DB ; 24-bit çıkarma basamak sabiti (düşük)
+wSub24Mid:       DB ; 24-bit çıkarma basamak sabiti (orta)
+wSub24Hi:        DB ; 24-bit çıkarma basamak sabiti (yüksek)
+
+wRNGSeed:        DW ; 16-bit LFSR tohumu
+
+; Basamak tamponları
 wDigits5:        DS 5
+wDigits8:        DS 8
+
+; VBlank sırasında _SCRN1'e aktarılacak HUD tamponu (2 satır x 32 sütun)
+wHUDBuffer:      DS HUD_BUF_SIZE
 
 ; --- Kesme Vektörleri ---
 SECTION "VBlank", ROM0[$0040]
@@ -147,6 +159,7 @@ EntryPoint:
     ld [wScrollX], a
     ld [wJoypad], a
     ld [wPrevJoypad], a
+    ld [wHUDDirty], a
     ld [wCurrentScore], a
     ld [wCurrentScore + 1], a
     ld [wHighScore], a
@@ -154,10 +167,23 @@ EntryPoint:
     ld [wTotalScoreLo], a
     ld [wTotalScoreMid], a
     ld [wTotalScoreHi], a
+    ld [wSub24Lo], a
+    ld [wSub24Mid], a
+    ld [wSub24Hi], a
+
+    ; rDIV'den sıfır olmayan başlangıç tohumu üret
+    ld a, [rDIV]
+    or $5A
+    ld [wRNGSeed], a
+    ld a, [rDIV]
+    xor $A5
+    or $01
+    ld [wRNGSeed + 1], a
 
     call StartNewRun
     call DrawStaticHUDLabels
     call RefreshHUDNumbers
+    call FlushHUDBufferToVRAM
 
     ld a, STATE_MENU
     ld [wGameState], a
@@ -335,7 +361,7 @@ InitGBCPalettes:
     jr nz, .o2
     ret
 
-; --- Tek Hücre Tile ve GBC Palet Yazma ---
+; --- Tek Hücre Tile ve GBC Palet Yazma (LCD Kapalıyken Kullanılır) ---
 PutBGCell:
     ld a, d
     ld [hl], a
@@ -350,8 +376,40 @@ PutBGCell:
     ld [rVBK], a
     ret
 
+; --- 16-Bit LFSR + rDIV Karışımı (A'da 8-bit Sözde Rastgele Değer Döndürür) ---
+NextRand:
+    push bc
+    push hl
+
+    ld hl, wRNGSeed
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+
+    ; 16-bit Galois LFSR (polinom $B400)
+    srl h
+    rr l
+    jr nc, .noTap
+    ld a, h
+    xor $B4
+    ld h, a
+.noTap:
+    ld a, l
+    ld [wRNGSeed], a
+    ld a, h
+    ld [wRNGSeed + 1], a
+
+    ld a, [rDIV]
+    xor l
+    xor h
+    ld b, a
+
+    pop hl
+    pop bc
+    ld a, b
+    ret
+
 ; --- 16-Bit Sayıyı (HL) 5 Basamaklı Tile Dizisine (wDigits5) Çevirir ---
-; Onluk ağırlıklar: 10000 ($2710), 1000 ($03E8), 100 ($0064), 10 ($000A), 1
 Format16BitTo5Tiles:
     push bc
     push de
@@ -359,31 +417,26 @@ Format16BitTo5Tiles:
 
     ld de, wDigits5
 
-    ; 10000
     ld bc, 10000
     call .extractDigit
     ld [de], a
     inc de
 
-    ; 1000
     ld bc, 1000
     call .extractDigit
     ld [de], a
     inc de
 
-    ; 100
     ld bc, 100
     call .extractDigit
     ld [de], a
     inc de
 
-    ; 10
     ld bc, 10
     call .extractDigit
     ld [de], a
     inc de
 
-    ; 1
     ld a, l
     add 8
     ld [de], a
@@ -393,7 +446,6 @@ Format16BitTo5Tiles:
     pop bc
     ret
 
-; HL içinden BC'yi tekrar çıkarır; bölüm + 8 (tile ID) A'da döner, kalan HL'de kalır
 .extractDigit:
     ld e, 8              ; '0' tile indeksi
 .countLoop:
@@ -409,6 +461,151 @@ Format16BitTo5Tiles:
     jr .countLoop
 .doneDigit:
     ld a, e
+    ret
+
+; --- 24-Bit Toplam Skoru (wTotalScoreLo/Mid/Hi) 8 Basamaklı Tile Dizisine (wDigits8) Çevirir ---
+; 24-bit en büyük değer: 16,777,215 (8 basamak)
+Format24BitTo8Tiles:
+    push af
+    push bc
+    push de
+    push hl
+
+    ; 24-bit çalışma değeri: C = Hi, H = Mid, L = Lo
+    ld a, [wTotalScoreHi]
+    ld c, a
+    ld a, [wTotalScoreMid]
+    ld h, a
+    ld a, [wTotalScoreLo]
+    ld l, a
+
+    ld de, wDigits8
+
+    ; 10,000,000 ($989680)
+    ld a, $80
+    ld [wSub24Lo], a
+    ld a, $96
+    ld [wSub24Mid], a
+    ld a, $98
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 1,000,000 ($0F4240)
+    ld a, $40
+    ld [wSub24Lo], a
+    ld a, $42
+    ld [wSub24Mid], a
+    ld a, $0F
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 100,000 ($0186A0)
+    ld a, $A0
+    ld [wSub24Lo], a
+    ld a, $86
+    ld [wSub24Mid], a
+    ld a, $01
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 10,000 ($002710)
+    ld a, $10
+    ld [wSub24Lo], a
+    ld a, $27
+    ld [wSub24Mid], a
+    xor a
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 1,000 ($0003E8)
+    ld a, $E8
+    ld [wSub24Lo], a
+    ld a, $03
+    ld [wSub24Mid], a
+    xor a
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 100 ($000064)
+    ld a, $64
+    ld [wSub24Lo], a
+    xor a
+    ld [wSub24Mid], a
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 10 ($00000A)
+    ld a, $0A
+    ld [wSub24Lo], a
+    xor a
+    ld [wSub24Mid], a
+    ld [wSub24Hi], a
+    call .sub24Digit
+    ld [de], a
+    inc de
+
+    ; 1 (kalan L içinde)
+    ld a, l
+    add 8
+    ld [de], a
+
+    pop hl
+    pop de
+    pop bc
+    pop af
+    ret
+
+; (C:H:L) içinden (wSub24Hi:wSub24Mid:wSub24Lo) değerini tekrar çıkarır; basamak tile ID'si A'da döner
+.sub24Digit:
+    push de
+    ld d, 8              ; '0' tile indeksi
+.loop24:
+    push hl
+    push bc
+
+    ld a, [wSub24Lo]
+    ld b, a
+    ld a, l
+    sub b
+    ld l, a
+
+    ld a, [wSub24Mid]
+    ld b, a
+    ld a, h
+    sbc b
+    ld h, a
+
+    ld a, [wSub24Hi]
+    ld b, a
+    pop af               ; eski C değerini A'ya al (stack'te BC vardı)
+    push af              ; yedeği geri koy
+    sbc b
+    jr c, .cannotSub
+
+    ; Çıkarma başarılı; güncel (C:H:L) değerini koru, stack'teki yedeği at
+    ld c, a
+    pop af               ; eski BC'yi at
+    pop af               ; eski HL'yi at
+    inc d
+    jr .loop24
+
+.cannotSub:
+    pop bc
+    pop hl
+    ld a, d
+    pop de
     ret
 
 ; --- 2 Basamaklı (00..99) Tile Dönüşümü ---
@@ -669,7 +866,7 @@ DrawPlayingBackground:
     call PutBGCell
 
 .placeTreesAndFlowers:
-    ; 3 Farklı Ağaç Şekli (hasarsız)
+    ; 3 Farklı Ağaç Şekli
     ld hl, _SCRN0 + 32 * 12 + 3
     ld d, 48
     ld e, 1
@@ -695,7 +892,7 @@ DrawPlayingBackground:
     ld e, 1
     call PutBGCell
 
-    ; Farklı Şekillerde ve Renklerde Çiçekler (hasarsız)
+    ; Farklı Şekillerde ve Renklerde Çiçekler
     ld hl, _SCRN0 + 32 * 12 + 1
     ld d, 51
     ld e, 3
@@ -759,7 +956,7 @@ GetRowAddrHL:
     pop de
     ret
 
-; --- Oyun Bitişi Ekranını Çiz (16-Bit Skorlar Dahil) ---
+; --- Oyun Bitişi Ekranını Çiz (16-Bit ve 24-Bit Skorlar Dahil) ---
 DrawGameOverScreen:
     call BeginBulkVRAMUpdate
     xor a
@@ -856,7 +1053,7 @@ DrawGameOverScreen:
     dec b
     jr nz, .copyBest5
 
-    ; TOTAL: xxxxx (alt 16-bit pencere/toplam)
+    ; TOTAL: xxxxxxxx (tam 24-bit, 8 basamak)
     ld hl, _SCRN0 + 32 * 10 + 3
     ld a, 41 ; T
     ld [hli], a
@@ -870,21 +1067,19 @@ DrawGameOverScreen:
     ld [hli], a
     ld a, 22 ; :
     ld [hli], a
+    ld a, 23 ; ' '
+    ld [hli], a
 
-    ld a, [wTotalScoreLo]
-    ld l, a
-    ld a, [wTotalScoreMid]
-    ld h, a
-    call Format16BitTo5Tiles
-    ld de, wDigits5
-    ld hl, _SCRN0 + 32 * 10 + 9
-    ld b, 5
-.copyTot5:
+    call Format24BitTo8Tiles
+    ld de, wDigits8
+    ld hl, _SCRN0 + 32 * 10 + 10
+    ld b, 8
+.copyTot8:
     ld a, [de]
     ld [hli], a
     inc de
     dec b
-    jr nz, .copyTot5
+    jr nz, .copyTot8
 
     ; PRESS START
     ld hl, _SCRN0 + 32 * 13 + 4
@@ -914,25 +1109,25 @@ DrawGameOverScreen:
     call EndBulkVRAMUpdate
     ret
 
-; --- Alt HUD Etiketleri (_SCRN1) ---
+; --- Alt HUD Etiketleri (wHUDBuffer) ---
 DrawStaticHUDLabels:
-    ld hl, _SCRN1
-    ld bc, 32 * 4
-.clearWin:
+    ld hl, wHUDBuffer
+    ld bc, HUD_BUF_SIZE
+.clearBuf:
     ld a, 23
     ld [hli], a
     dec bc
     ld a, b
     or c
-    jr nz, .clearWin
+    jr nz, .clearBuf
 
     ; Satır 0: L:xx 18S:xx S:xxxxx
-    ld hl, _SCRN1 + 0
+    ld hl, wHUDBuffer + 0
     ld [hl], 18 ; L
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 5
+    ld hl, wHUDBuffer + 5
     ld [hl], 9  ; 1
     inc hl
     ld [hl], 16 ; 8
@@ -941,36 +1136,36 @@ DrawStaticHUDLabels:
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 12
+    ld hl, wHUDBuffer + 12
     ld [hl], 19 ; S
     inc hl
     ld [hl], 22 ; :
 
-    ; Satır 1: H:xxxxx T:xxxxx
-    ld hl, _SCRN1 + 32 + 0
+    ; Satır 1: H:xxxxx T:xxxxxxxx
+    ld hl, wHUDBuffer + 32 + 0
     ld [hl], 20 ; H
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 32 + 9
+    ld hl, wHUDBuffer + 32 + 8
     ld [hl], 21 ; T
     inc hl
     ld [hl], 22 ; :
     ret
 
-; --- Alt HUD 16-Bit Sayılarını Güncelle ---
+; --- HUD Değerlerini wHUDBuffer İçinde Hazırla (VBlank'te _SCRN1'e Aktarılır) ---
 RefreshHUDNumbers:
     ld a, [wLives]
     call SplitTwoDigits
-    ld [_SCRN1 + 2], a
+    ld [wHUDBuffer + 2], a
     ld a, b
-    ld [_SCRN1 + 3], a
+    ld [wHUDBuffer + 3], a
 
     ld a, [wSecsLeft]
     call SplitTwoDigits
-    ld [_SCRN1 + 9], a
+    ld [wHUDBuffer + 9], a
     ld a, b
-    ld [_SCRN1 + 10], a
+    ld [wHUDBuffer + 10], a
 
     ; Mevcut Skor (5 basamak)
     ld a, [wCurrentScore]
@@ -979,7 +1174,7 @@ RefreshHUDNumbers:
     ld h, a
     call Format16BitTo5Tiles
     ld de, wDigits5
-    ld hl, _SCRN1 + 14
+    ld hl, wHUDBuffer + 14
     ld b, 5
 .hudCur:
     ld a, [de]
@@ -995,7 +1190,7 @@ RefreshHUDNumbers:
     ld h, a
     call Format16BitTo5Tiles
     ld de, wDigits5
-    ld hl, _SCRN1 + 32 + 2
+    ld hl, wHUDBuffer + 32 + 2
     ld b, 5
 .hudHigh:
     ld a, [de]
@@ -1004,21 +1199,42 @@ RefreshHUDNumbers:
     dec b
     jr nz, .hudHigh
 
-    ; Toplam Skor (5 basamak)
-    ld a, [wTotalScoreLo]
-    ld l, a
-    ld a, [wTotalScoreMid]
-    ld h, a
-    call Format16BitTo5Tiles
-    ld de, wDigits5
-    ld hl, _SCRN1 + 32 + 11
-    ld b, 5
+    ; 24-Bit Toplam Skor (8 basamak)
+    call Format24BitTo8Tiles
+    ld de, wDigits8
+    ld hl, wHUDBuffer + 32 + 10
+    ld b, 8
 .hudTot:
     ld a, [de]
     ld [hli], a
     inc de
     dec b
     jr nz, .hudTot
+
+    ld a, 1
+    ld [wHUDDirty], a
+    ret
+
+; --- wHUDBuffer -> _SCRN1 VBlank Kopyalama ---
+FlushHUDBufferToVRAM:
+    ld a, [wHUDDirty]
+    or a
+    ret z
+
+    ld hl, wHUDBuffer
+    ld de, _SCRN1
+    ld bc, HUD_BUF_SIZE
+.copyLoop:
+    ld a, [hli]
+    ld [de], a
+    inc de
+    dec bc
+    ld a, b
+    or c
+    jr nz, .copyLoop
+
+    xor a
+    ld [wHUDDirty], a
     ret
 
 ; --- Yeni Tur Başlangıcı ---
@@ -1047,10 +1263,14 @@ StartNewRun:
 ; --- VBlank ---
 VBlankHandler:
     push af
+    push bc
+    push de
     push hl
 
     ld a, [wScrollX]
     ld [rSCX], a
+
+    call FlushHUDBufferToVRAM
 
     ld a, [wGameState]
     cp STATE_PLAYING
@@ -1103,6 +1323,8 @@ VBlankHandler:
 
 .done:
     pop hl
+    pop de
+    pop bc
     pop af
     reti
 
@@ -1342,12 +1564,12 @@ SpawnLoot:
     ld a, 160
     ld [wLootX], a
 
-    ld a, [rDIV]
+    call NextRand
     and $3F
     add 32
     ld [wLootY], a
 
-    ld a, [rDIV]
+    call NextRand
     and $0F
     jr nz, .coinsAndBar
     ld a, LOOT_CAGED_BABY
@@ -1355,7 +1577,7 @@ SpawnLoot:
     ret
 
 .coinsAndBar:
-    ld a, [rDIV]
+    call NextRand
     swap a
     and $03
     ld [wLootType], a
@@ -1366,17 +1588,16 @@ SpawnBug:
     ld a, 164
     ld [wBugX], a
 
-    ld a, [rDIV]
-    add $29
+    call NextRand
     and $3F
     add 32
     ld [wBugY], a
 
-    ld a, [rDIV]
+    call NextRand
     and $01
     ld [wBugColor], a
 
-    ld a, [rDIV]
+    call NextRand
     and $01
     ld [wBugDir], a
     ret
