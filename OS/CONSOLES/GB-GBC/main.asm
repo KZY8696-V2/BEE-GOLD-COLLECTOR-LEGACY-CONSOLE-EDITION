@@ -1,32 +1,33 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR (BGC) - BULUTLU GÖKYÜZÜ, AĞAÇLAR, ÇİÇEKLER VE ZEMİN
-; Hedef: RGBDS (GB / GBC)
+; BEE GOLD COLLECTOR (BGC) - DÜZELTİLMİŞ SÜRÜM (RGBDS)
 ; ============================================================================
 
 INCLUDE "hardware.inc"
 
-; --- Oyun Durumları ---
 STATE_MENU     EQU 0
 STATE_PLAYING  EQU 1
 STATE_GAMEOVER EQU 2
 
-; --- Ganimet Türleri ---
 LOOT_SMALL_COIN  EQU 0 ; +10
 LOOT_MED_COIN    EQU 1 ; +25
 LOOT_BIG_COIN    EQU 2 ; +40
 LOOT_GOLD_BAR    EQU 3 ; +50
 LOOT_CAGED_BABY  EQU 4 ; +75
 
-; --- Sabitler ---
 FRAMES_PER_SEC   EQU 60
 START_SECS       EQU 18
+OAM_BASE         EQU $FE00
 
 ; --- Kod ile 2BPP Pixel Art Makroları ---
+; '.' -> Renk 0
+; '1'/'Y'/'W' -> Renk 1
+; '2'/'A'/'B' -> Renk 2
+; '3'/'D'/'K' -> Renk 3
 MACRO MakeRow2BPP
     DEF _p0 = 0
     DEF _p1 = 0
     FOR _idx, 8
-        DEF _ch STRSLICE("\1", _idx + 1, 1)
+        REDEF _ch EQUS STRSLICE(\1, _idx)
         DEF _b0 = 0
         DEF _b1 = 0
         IF STRCMP("{_ch}", "1") == 0 || STRCMP("{_ch}", "Y") == 0 || STRCMP("{_ch}", "W") == 0
@@ -60,6 +61,7 @@ wIsGBC:          DB
 wGameState:      DB
 wJoypad:         DB
 wPrevJoypad:     DB
+wLCDCShadow:     DB
 
 wScrollX:        DB
 wBeeX:           DB
@@ -78,11 +80,14 @@ wLives:          DB
 wFrameCounter:   DB
 wSecsLeft:       DB
 
-wCurrentScore:   DW
-wHighScore:      DW
-wTotalScoreLo:   DB
+wCurrentScore:   DW ; 16-bit mevcut tur skoru
+wHighScore:      DW ; 16-bit en yüksek skor
+wTotalScoreLo:   DB ; 24-bit toplam skor
 wTotalScoreMid:  DB
 wTotalScoreHi:   DB
+
+; 5 basamaklı ASCII/tile tamponu (00000..65535)
+wDigits5:        DS 5
 
 ; --- Kesme Vektörleri ---
 SECTION "VBlank", ROM0[$0040]
@@ -108,17 +113,14 @@ EntryPoint:
 .saveGBC:
     ld [wIsGBC], a
 
-.waitVBlank:
-    ld a, [rLY]
-    cp 144
-    jr c, .waitVBlank
-
+    call WaitVBlankSafe
     xor a
     ld [rLCDC], a
 
     call InitDMGPalettes
     call InitGBCPalettes
 
+    ; Kodla üretilmiş tile verilerini VRAM'e kopyala ($8000)
     ld hl, GeneratedTiles
     ld de, $8000
     ld bc, GeneratedTilesEnd - GeneratedTiles
@@ -131,7 +133,8 @@ EntryPoint:
     or c
     jr nz, .copyTiles
 
-    ld hl, _OAMRAM
+    ; OAM temizle ($FE00)
+    ld hl, OAM_BASE
     ld b, 160
     xor a
 .clearOAM:
@@ -139,6 +142,7 @@ EntryPoint:
     dec b
     jr nz, .clearOAM
 
+    ; Değişkenleri sıfırla
     xor a
     ld [wScrollX], a
     ld [wJoypad], a
@@ -165,6 +169,7 @@ EntryPoint:
     ld [rWY], a
 
     ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON | LCDCF_OBJ8 | LCDCF_WINON | LCDCF_WIN9C00
+    ld [wLCDCShadow], a
     ld [rLCDC], a
 
     ld a, IEF_VBLANK
@@ -195,6 +200,25 @@ MainLoop:
     call UpdatePlaying
     jr MainLoop
 
+; --- VBlank Bekleme (LCD Kapatma / Güvenli VRAM Geçişi İçin) ---
+WaitVBlankSafe:
+    ld a, [rLY]
+    cp 144
+    jr c, WaitVBlankSafe
+    ret
+
+; Ekran geçişinde tüm BG/Window haritasını güvenli yazmak için LCD'yi geçici kapatır
+BeginBulkVRAMUpdate:
+    call WaitVBlankSafe
+    xor a
+    ld [rLCDC], a
+    ret
+
+EndBulkVRAMUpdate:
+    ld a, [wLCDCShadow]
+    ld [rLCDC], a
+    ret
+
 ; --- DMG Paletleri ---
 InitDMGPalettes:
     ld a, %11100100
@@ -205,13 +229,6 @@ InitDMGPalettes:
     ret
 
 ; --- GBC Renk Paletleri ---
-; BG Palet 0: Gökyüzü
-; BG Palet 1: Çimen ve 3 farklı ağaç şekli
-; BG Palet 2: Toprak
-; BG Palet 3: Kırmızı/Pembe Çiçek
-; BG Palet 4: Mor Çiçek
-; BG Palet 5: Turuncu Çiçek
-; BG Palet 6: Bulutlar
 InitGBCPalettes:
     ld a, [wIsGBC]
     or a
@@ -319,7 +336,6 @@ InitGBCPalettes:
     ret
 
 ; --- Tek Hücre Tile ve GBC Palet Yazma ---
-; HL = _SCRN0 adresi, D = Tile ID, E = GBC Palet (0..7)
 PutBGCell:
     ld a, d
     ld [hl], a
@@ -334,13 +350,114 @@ PutBGCell:
     ld [rVBK], a
     ret
 
-; --- Menü Ekranını Çiz (_SCRN0) ---
+; --- 16-Bit Sayıyı (HL) 5 Basamaklı Tile Dizisine (wDigits5) Çevirir ---
+; Onluk ağırlıklar: 10000 ($2710), 1000 ($03E8), 100 ($0064), 10 ($000A), 1
+Format16BitTo5Tiles:
+    push bc
+    push de
+    push hl
+
+    ld de, wDigits5
+
+    ; 10000
+    ld bc, 10000
+    call .extractDigit
+    ld [de], a
+    inc de
+
+    ; 1000
+    ld bc, 1000
+    call .extractDigit
+    ld [de], a
+    inc de
+
+    ; 100
+    ld bc, 100
+    call .extractDigit
+    ld [de], a
+    inc de
+
+    ; 10
+    ld bc, 10
+    call .extractDigit
+    ld [de], a
+    inc de
+
+    ; 1
+    ld a, l
+    add 8
+    ld [de], a
+
+    pop hl
+    pop de
+    pop bc
+    ret
+
+; HL içinden BC'yi tekrar çıkarır; bölüm + 8 (tile ID) A'da döner, kalan HL'de kalır
+.extractDigit:
+    ld a, 8              ; '0' tile indeksi
+.subLoop:
+    push hl
+    ld a, l
+    sub c
+    ld l, a
+    ld a, h
+    sbc b
+    ld h, a
+    jr c, .restoreAndExit
+    pop af               ; eski HL'yi at
+    inc a
+    ; A'yı korumak için stack kullan
+    push af
+    ld a, [wDigits5]     ; geçici kullanılmıyor; aşağıda tekrar ayarlanır
+    pop af
+    ; Daha temiz: sayacı C/B bozmadan E'de tutalım
+    jr .subLoop
+
+.restoreAndExit:
+    pop hl
+    ; Tam sayım için doğrudan 16-bit çıkarma döngüsü
+    ld e, 8
+.countLoop:
+    ld a, l
+    sub c
+    ld d, a
+    ld a, h
+    sbc b
+    jr c, .doneDigit
+    ld h, a
+    ld l, d
+    inc e
+    jr .countLoop
+.doneDigit:
+    ld a, e
+    ret
+
+; --- 2 Basamaklı (00..99) Tile Dönüşümü ---
+SplitTwoDigits:
+    ld b, 0
+.tens:
+    cp 10
+    jr c, .ones
+    sub 10
+    inc b
+    jr .tens
+.ones:
+    add 8
+    ld c, a
+    ld a, b
+    add 8
+    ld b, c
+    ret
+
+; --- Menü Ekranını Çiz ---
 DrawMenuScreen:
+    call BeginBulkVRAMUpdate
     xor a
     ld [wScrollX], a
 
     ld hl, _SCRN0
-    ld bc, 32 * 14
+    ld bc, 32 * 13
 .clearBG:
     ld a, 23
     ld [hli], a
@@ -349,7 +466,6 @@ DrawMenuScreen:
     or c
     jr nz, .clearBG
 
-    ; Satır 13: Çimen
     ld c, 0
 .mGrass:
     ld a, c
@@ -471,12 +587,14 @@ DrawMenuScreen:
     ld [hli], a
     ld a, 41 ; T
     ld [hli], a
+
+    call EndBulkVRAMUpdate
     ret
 
-; --- Oyun İçi Sahne: Gökyüzü + Bulutlar + 3 Ağaç + Renkli Çiçekler + Çimen + Toprak ---
-; Not: Bulutlar, ağaçlar ve çiçekler hasar vermez.
+; --- Oyun İçi Sahne: Bulut + 3 Ağaç + Çiçek + Çimen + Toprak ---
 DrawPlayingBackground:
-    ; Satır 0..12: Gökyüzü (Tile 7, Palet 0)
+    call BeginBulkVRAMUpdate
+
     ld d, 0
 .skyRow:
     ld a, d
@@ -502,7 +620,6 @@ DrawPlayingBackground:
     jr .skyRow
 
 .drawGrass:
-    ; Satır 13: Çimen (Tile 46, Palet 1)
     ld c, 0
 .grassCol:
     ld a, c
@@ -518,7 +635,6 @@ DrawPlayingBackground:
     jr .grassCol
 
 .drawDirt:
-    ; Satır 14..17: Toprak (Tile 47, Palet 2)
     ld d, 14
 .dirtRow:
     ld a, d
@@ -544,7 +660,6 @@ DrawPlayingBackground:
     jr .dirtRow
 
 .placeClouds:
-    ; Gökyüzünde hasar vermeyen bulutlar (Tile 54: küme bulut, Tile 55: ince bulut, Palet 6)
     ld hl, _SCRN0 + 32 * 2 + 2
     ld d, 54
     ld e, 6
@@ -576,7 +691,7 @@ DrawPlayingBackground:
     call PutBGCell
 
 .placeTreesAndFlowers:
-    ; 3 Farklı Ağaç Şekli (Satır 12, hasarsız)
+    ; 3 Farklı Ağaç Şekli (hasarsız)
     ld hl, _SCRN0 + 32 * 12 + 3
     ld d, 48
     ld e, 1
@@ -602,7 +717,7 @@ DrawPlayingBackground:
     ld e, 1
     call PutBGCell
 
-    ; Farklı Şekillerde ve Renklerde Çiçekler (Satır 12, hasarsız)
+    ; Farklı Şekillerde ve Renklerde Çiçekler (hasarsız)
     ld hl, _SCRN0 + 32 * 12 + 1
     ld d, 51
     ld e, 3
@@ -642,6 +757,8 @@ DrawPlayingBackground:
     ld d, 51
     ld e, 5
     call PutBGCell
+
+    call EndBulkVRAMUpdate
     ret
 
 GetRowAddrHL:
@@ -664,8 +781,9 @@ GetRowAddrHL:
     pop de
     ret
 
-; --- Oyun Bitişi Ekranını Çiz (_SCRN0) ---
+; --- Oyun Bitişi Ekranını Çiz (16-Bit Skorlar Dahil) ---
 DrawGameOverScreen:
+    call BeginBulkVRAMUpdate
     xor a
     ld [wScrollX], a
 
@@ -679,7 +797,7 @@ DrawGameOverScreen:
     or c
     jr nz, .clearGO
 
-    ; Satır 3: GAME OVER
+    ; GAME OVER
     ld hl, _SCRN0 + 32 * 3 + 5
     ld a, 30 ; G
     ld [hli], a
@@ -700,8 +818,8 @@ DrawGameOverScreen:
     ld a, 39 ; R
     ld [hli], a
 
-    ; Satır 6: SCORE: xxx
-    ld hl, _SCRN0 + 32 * 6 + 4
+    ; SCORE: xxxxx (16-bit)
+    ld hl, _SCRN0 + 32 * 6 + 3
     ld a, 40 ; S
     ld [hli], a
     ld a, 26 ; C
@@ -714,16 +832,24 @@ DrawGameOverScreen:
     ld [hli], a
     ld a, 22 ; :
     ld [hli], a
-    ld a, [wCurrentScore]
-    call SplitThreeDigits
-    ld [_SCRN0 + 32 * 6 + 11], a
-    ld a, b
-    ld [_SCRN0 + 32 * 6 + 12], a
-    ld a, c
-    ld [_SCRN0 + 32 * 6 + 13], a
 
-    ; Satır 8: BEST: xxx
-    ld hl, _SCRN0 + 32 * 8 + 4
+    ld a, [wCurrentScore]
+    ld l, a
+    ld a, [wCurrentScore + 1]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN0 + 32 * 6 + 9
+    ld b, 5
+.copyCur5:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .copyCur5
+
+    ; BEST: xxxxx (16-bit)
+    ld hl, _SCRN0 + 32 * 8 + 3
     ld a, 25 ; B
     ld [hli], a
     ld a, 28 ; E
@@ -734,16 +860,26 @@ DrawGameOverScreen:
     ld [hli], a
     ld a, 22 ; :
     ld [hli], a
-    ld a, [wHighScore]
-    call SplitThreeDigits
-    ld [_SCRN0 + 32 * 8 + 10], a
-    ld a, b
-    ld [_SCRN0 + 32 * 8 + 11], a
-    ld a, c
-    ld [_SCRN0 + 32 * 8 + 12], a
+    ld a, 23
+    ld [hli], a
 
-    ; Satır 10: TOTAL: xxx
-    ld hl, _SCRN0 + 32 * 10 + 4
+    ld a, [wHighScore]
+    ld l, a
+    ld a, [wHighScore + 1]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN0 + 32 * 8 + 9
+    ld b, 5
+.copyBest5:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .copyBest5
+
+    ; TOTAL: xxxxx (alt 16-bit pencere/toplam)
+    ld hl, _SCRN0 + 32 * 10 + 3
     ld a, 41 ; T
     ld [hli], a
     ld a, 37 ; O
@@ -756,15 +892,23 @@ DrawGameOverScreen:
     ld [hli], a
     ld a, 22 ; :
     ld [hli], a
-    ld a, [wTotalScoreLo]
-    call SplitThreeDigits
-    ld [_SCRN0 + 32 * 10 + 10], a
-    ld a, b
-    ld [_SCRN0 + 32 * 10 + 11], a
-    ld a, c
-    ld [_SCRN0 + 32 * 10 + 12], a
 
-    ; Satır 13: PRESS START
+    ld a, [wTotalScoreLo]
+    ld l, a
+    ld a, [wTotalScoreMid]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN0 + 32 * 10 + 9
+    ld b, 5
+.copyTot5:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .copyTot5
+
+    ; PRESS START
     ld hl, _SCRN0 + 32 * 13 + 4
     ld a, 38 ; P
     ld [hli], a
@@ -788,6 +932,8 @@ DrawGameOverScreen:
     ld [hli], a
     ld a, 41 ; T
     ld [hli], a
+
+    call EndBulkVRAMUpdate
     ret
 
 ; --- Alt HUD Etiketleri (_SCRN1) ---
@@ -802,12 +948,13 @@ DrawStaticHUDLabels:
     or c
     jr nz, .clearWin
 
-    ld hl, _SCRN1 + 1
+    ; Satır 0: L:xx 18S:xx S:xxxxx
+    ld hl, _SCRN1 + 0
     ld [hl], 18 ; L
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 6
+    ld hl, _SCRN1 + 5
     ld [hl], 9  ; 1
     inc hl
     ld [hl], 16 ; 8
@@ -816,12 +963,13 @@ DrawStaticHUDLabels:
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 13
+    ld hl, _SCRN1 + 12
     ld [hl], 19 ; S
     inc hl
     ld [hl], 22 ; :
 
-    ld hl, _SCRN1 + 32 + 1
+    ; Satır 1: H:xxxxx T:xxxxx
+    ld hl, _SCRN1 + 32 + 0
     ld [hl], 20 ; H
     inc hl
     ld [hl], 22 ; :
@@ -832,78 +980,70 @@ DrawStaticHUDLabels:
     ld [hl], 22 ; :
     ret
 
-; --- Alt HUD Sayılarını Güncelle ---
+; --- Alt HUD 16-Bit Sayılarını Güncelle ---
 RefreshHUDNumbers:
     ld a, [wLives]
     call SplitTwoDigits
-    ld [_SCRN1 + 3], a
+    ld [_SCRN1 + 2], a
     ld a, b
-    ld [_SCRN1 + 4], a
+    ld [_SCRN1 + 3], a
 
     ld a, [wSecsLeft]
     call SplitTwoDigits
+    ld [_SCRN1 + 9], a
+    ld a, b
     ld [_SCRN1 + 10], a
-    ld a, b
-    ld [_SCRN1 + 11], a
 
+    ; Mevcut Skor (5 basamak)
     ld a, [wCurrentScore]
-    call SplitThreeDigits
-    ld [_SCRN1 + 15], a
-    ld a, b
-    ld [_SCRN1 + 16], a
-    ld a, c
-    ld [_SCRN1 + 17], a
+    ld l, a
+    ld a, [wCurrentScore + 1]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN1 + 14
+    ld b, 5
+.hudCur:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .hudCur
 
+    ; En Yüksek Skor (5 basamak)
     ld a, [wHighScore]
-    call SplitThreeDigits
-    ld [_SCRN1 + 32 + 3], a
-    ld a, b
-    ld [_SCRN1 + 32 + 4], a
-    ld a, c
-    ld [_SCRN1 + 32 + 5], a
+    ld l, a
+    ld a, [wHighScore + 1]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN1 + 32 + 2
+    ld b, 5
+.hudHigh:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .hudHigh
 
+    ; Toplam Skor (5 basamak)
     ld a, [wTotalScoreLo]
-    call SplitThreeDigits
-    ld [_SCRN1 + 32 + 11], a
-    ld a, b
-    ld [_SCRN1 + 32 + 12], a
-    ld a, c
-    ld [_SCRN1 + 32 + 13], a
+    ld l, a
+    ld a, [wTotalScoreMid]
+    ld h, a
+    call Format16BitTo5Tiles
+    ld de, wDigits5
+    ld hl, _SCRN1 + 32 + 11
+    ld b, 5
+.hudTot:
+    ld a, [de]
+    ld [hli], a
+    inc de
+    dec b
+    jr nz, .hudTot
     ret
 
-SplitTwoDigits:
-    ld b, 0
-.tens:
-    cp 10
-    jr c, .ones
-    sub 10
-    inc b
-    jr .tens
-.ones:
-    add 8
-    ld c, a
-    ld a, b
-    add 8
-    ld b, c
-    ret
-
-SplitThreeDigits:
-    ld d, 0
-.hundreds:
-    cp 100
-    jr c, .doTens
-    sub 100
-    inc d
-    jr .hundreds
-.doTens:
-    call SplitTwoDigits
-    ld c, b
-    ld b, a
-    ld a, d
-    add 8
-    ret
-
-; --- Yeni Tur Başlangıcı (3 Can + 18s Sayaç) ---
+; --- Yeni Tur Başlangıcı ---
 StartNewRun:
     ld a, 3
     ld [wLives], a
@@ -938,8 +1078,7 @@ VBlankHandler:
     cp STATE_PLAYING
     jr nz, .hideSprites
 
-    ; Sprite 0: Arı
-    ld hl, _OAMRAM
+    ld hl, OAM_BASE
     ld a, [wBeeY]
     ld [hli], a
     ld a, [wBeeX]
@@ -949,7 +1088,6 @@ VBlankHandler:
     xor a
     ld [hli], a
 
-    ; Sprite 1: Ganimet
     ld a, [wLootY]
     ld [hli], a
     ld a, [wLootX]
@@ -959,7 +1097,6 @@ VBlankHandler:
     ld a, c
     ld [hli], a
 
-    ; Sprite 2: Böcek
     ld a, [wBugY]
     ld [hli], a
     ld a, [wBugX]
@@ -978,7 +1115,7 @@ VBlankHandler:
     jr .done
 
 .hideSprites:
-    ld hl, _OAMRAM
+    ld hl, OAM_BASE
     ld b, 12
     xor a
 .hideLoop:
@@ -1002,7 +1139,6 @@ GetLootTileAndAttr:
     cp LOOT_GOLD_BAR
     jr z, .t4
 
-    ; LOOT_CAGED_BABY (+75)
     ld a, 5
     ld c, $01
     ret
@@ -1059,9 +1195,9 @@ UpdateMenu:
     and b
     ld c, a
 
-    bit 7, c            ; Start
+    bit 7, c
     jr nz, .start
-    bit 4, c            ; A
+    bit 4, c
     ret z
 
 .start:
@@ -1073,7 +1209,6 @@ UpdateMenu:
 
 ; --- Oyun İçi Güncelleme ---
 UpdatePlaying:
-    ; Kontrolsüz yatay kayma
     ld a, [wScrollX]
     inc a
     ld [wScrollX], a
@@ -1134,7 +1269,7 @@ Update18SecLifeStack:
     ld [wFrameCounter], a
     ret
 
-; --- Arı Hareketi (Her Yöne Serbest Manevra) ---
+; --- Arı Hareketi ---
 MoveBee:
     ld a, [wJoypad]
     ld b, a
@@ -1248,7 +1383,7 @@ SpawnLoot:
     ld [wLootType], a
     ret
 
-; --- Böcek Üretimi (%50 Siyah / %50 Kahverengi) ---
+; --- Böcek Üretimi ---
 SpawnBug:
     ld a, 164
     ld [wBugX], a
@@ -1322,16 +1457,16 @@ AwardLootPoints:
     ld a, 50
 
 .addA:
-    ld b, a
+    ld c, a
     ld a, [wCurrentScore]
-    add b
+    add c
     ld [wCurrentScore], a
     ld a, [wCurrentScore + 1]
     adc 0
     ld [wCurrentScore + 1], a
     ret
 
-; --- Böcek Çarpışması (Bulut, Ağaç ve Çiçekler Hasar Vermez) ---
+; --- Böcek Çarpışması ---
 CheckBugCollision:
     ld a, [wBeeX]
     ld b, a
@@ -1371,15 +1506,27 @@ CheckBugCollision:
     call DrawGameOverScreen
     ret
 
-; --- En Yüksek Skor ve Tüm Skorların Toplamını Güncelle ---
+; --- 16-Bit En Yüksek Skor ve 24-Bit Toplam Skor ---
 RecordScores:
+    ; wCurrentScore (16-bit) > wHighScore (16-bit)
+    ld a, [wCurrentScore + 1]
+    ld b, a
+    ld a, [wHighScore + 1]
+    cp b
+    jr c, .newHigh
+    jr nz, .addTotal
+
     ld a, [wCurrentScore]
     ld b, a
     ld a, [wHighScore]
     cp b
     jr nc, .addTotal
-    ld a, b
+
+.newHigh:
+    ld a, [wCurrentScore]
     ld [wHighScore], a
+    ld a, [wCurrentScore + 1]
+    ld [wHighScore + 1], a
 
 .addTotal:
     ld a, [wTotalScoreLo]
@@ -1389,7 +1536,9 @@ RecordScores:
     ld [wTotalScoreLo], a
 
     ld a, [wTotalScoreMid]
-    adc 0
+    ld c, a
+    ld a, [wCurrentScore + 1]
+    adc c
     ld [wTotalScoreMid], a
 
     ld a, [wTotalScoreHi]
@@ -1397,7 +1546,7 @@ RecordScores:
     ld [wTotalScoreHi], a
     ret
 
-; --- GBC Palet Tabloları (15-bit BGR) ---
+; --- GBC Palet Tabloları ---
 BGPal0Sky:
     DW $7F52, $7FE0, $5E8C, $2946
 BGPal1GrassTree:
@@ -1444,7 +1593,7 @@ GeneratedTiles:
     ; Tile 6: Böcek
     DrawArt8x8 "3..33..3", ".3.33.3.", "..3333..", "3.3223.3", "33322333", ".333333.", "3.3..3.3", ".3....3."
 
-    ; Tile 7: Gökyüzü Dokusu
+    ; Tile 7: Gökyüzü
     DrawArt8x8 "........", "....1...", "........", "........", ".1......", "........", "........", "........"
 
     ; Tile 8..17: Rakamlar '0'..'9'
@@ -1459,7 +1608,7 @@ GeneratedTiles:
     DrawArt8x8 "..3333..", ".3....3.", ".3....3.", "..3333..", ".3....3.", ".3....3.", "..3333..", "........" ; 16: 8
     DrawArt8x8 "..3333..", ".3....3.", ".3....3.", "..33333.", "......3.", "......3.", "..3333..", "........" ; 17: 9
 
-    ; Tile 18..23: Alt HUD Etiketleri
+    ; Tile 18..23: HUD Etiketleri
     DrawArt8x8 ".3......", ".3......", ".3......", ".3......", ".3......", ".3......", ".33333..", "........" ; 18: L
     DrawArt8x8 "..3333..", ".3....3.", ".3......", "..3333..", "......3.", ".3....3.", "..3333..", "........" ; 19: S
     DrawArt8x8 ".3....3.", ".3....3.", ".3....3.", ".333333.", ".3....3.", ".3....3.", ".3....3.", "........" ; 20: H
@@ -1491,40 +1640,21 @@ GeneratedTiles:
     DrawArt8x8 "3.....3.", "3.....3.", "3.....3.", "3..3..3.", "3.3.3.3.", "33...33.", "3.....3.", "........" ; 44: W
     DrawArt8x8 "3.....3.", ".3...3..", "..3.3...", "...3....", "..3.3...", ".3...3..", "3.....3.", "........" ; 45: Y
 
-    ; Tile 46: Çimen
-    DrawArt8x8 ".3.3..3.", "33.3333.", "33333333", "23322332", "22222222", "12211221", "11111111", "11111111"
+    ; Tile 46..47: Çimen ve Toprak
+    DrawArt8x8 ".3.3..3.", "33.3333.", "33333333", "23322332", "22222222", "12211221", "11111111", "11111111" ; 46: Çimen
+    DrawArt8x8 "22222222", "21222322", "22222222", "32221222", "22222222", "22322212", "22222222", "12222223" ; 47: Toprak
 
-    ; Tile 47: Toprak
-    DrawArt8x8 "22222222", "21222322", "22222222", "32221222", "22222222", "22322212", "22222222", "12222223"
+    ; Tile 48..50: 3 Ağaç Şekli
+    DrawArt8x8 "..2222..", ".222222.", "22222222", "22222222", ".222222.", "...33...", "...33...", "...33..." ; 48
+    DrawArt8x8 "...22...", "..2222..", ".222222.", "..2222..", ".222222.", "22222222", "...33...", "...33..." ; 49
+    DrawArt8x8 "........", ".222..22", "22222222", "22222222", ".222222.", "..3..3..", "..3..3..", "..3..3.." ; 50
 
-    ; Tile 48..50: 3 Farklı Ağaç Şekli
-    DrawArt8x8 "..2222..", ".222222.", "22222222", "22222222", ".222222.", "...33...", "...33...", "...33..." ; 48: Yuvarlak ağaç
-    DrawArt8x8 "...22...", "..2222..", ".222222.", "..2222..", ".222222.", "22222222", "...33...", "...33..." ; 49: Çam/üçgen ağaç
-    DrawArt8x8 "........", ".222..22", "22222222", "22222222", ".222222.", "..3..3..", "..3..3..", "..3..3.." ; 50: Geniş ağaç
+    ; Tile 51..53: Çiçek Şekilleri
+    DrawArt8x8 "...22...", "...22...", ".221122.", "22122122", "22122122", ".221122.", "...22...", "...22..." ; 51
+    DrawArt8x8 "........", ".2.22.2.", ".222222.", ".221122.", "..2222..", "...22...", "...22...", "........" ; 52
+    DrawArt8x8 "........", ".2..2..2", "..2222..", ".221122.", ".221122.", "..2222..", ".2..2..2", "........" ; 53
 
-    ; Tile 51..53: Farklı Şekillerde Çiçekler
-    DrawArt8x8 "...22...", "...22...", ".221122.", "22122122", "22122122", ".221122.", "...22...", "...22..." ; 51: 4 yapraklı
-    DrawArt8x8 "........", ".2.22.2.", ".222222.", ".221122.", "..2222..", "...22...", "...22...", "........" ; 52: Lale
-    DrawArt8x8 "........", ".2..2..2", "..2222..", ".221122.", ".221122.", "..2222..", ".2..2..2", "........" ; 53: Papatya/yıldız
-
-    ; Tile 54..55: Hasar Vermeyen Bulutlar
-    DrawArt8x8 \
-        "........", \
-        "..111...", \
-        ".111111.", \
-        "11111111", \
-        "11222211", \
-        ".222222.", \
-        "........", \
-        "........" ; 54: Küme bulut
-
-    DrawArt8x8 \
-        "........", \
-        "........", \
-        "...1111.", \
-        ".1111111", \
-        "11222221", \
-        ".222222.", \
-        "........", \
-        "........" ; 55: İnce bulut
+    ; Tile 54..55: Bulutlar
+    DrawArt8x8 "........", "..111...", ".111111.", "11111111", "11222211", ".222222.", "........", "........" ; 54
+    DrawArt8x8 "........", "........", "...1111.", ".1111111", "11222221", ".222222.", "........", "........" ; 55
 GeneratedTilesEnd:
