@@ -1,5 +1,5 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR (BGC) - DÜZELTİLMİŞ SÜRÜM (RGBDS)
+; BEE GOLD COLLECTOR (BGC) - HARDWARE.INC v6.0.0 UYUMLU TAM SÜRÜM (RGBDS)
 ; ============================================================================
 
 INCLUDE "hardware.inc"
@@ -27,7 +27,7 @@ MACRO MakeRow2BPP
     DEF _p0 = 0
     DEF _p1 = 0
     FOR _idx, 8
-        REDEF _ch EQUS STRSLICE(\1, _idx)
+        REDEF _ch EQUS STRSLICE(\1, _idx, 1)
         DEF _b0 = 0
         DEF _b1 = 0
         IF STRCMP("{_ch}", "1") == 0 || STRCMP("{_ch}", "Y") == 0 || STRCMP("{_ch}", "W") == 0
@@ -168,7 +168,7 @@ EntryPoint:
     ld a, 128
     ld [rWY], a
 
-    ld a, LCDCF_ON | LCDCF_BGON | LCDCF_OBJON | LCDCF_OBJ8 | LCDCF_WINON | LCDCF_WIN9C00
+    ld a, LCDC_ON | LCDC_BG_ON | LCDC_OBJ_ON | LCDC_OBJ_8 | LCDC_WIN_ON | LCDC_WIN_9C00
     ld [wLCDCShadow], a
     ld [rLCDC], a
 
@@ -395,29 +395,7 @@ Format16BitTo5Tiles:
 
 ; HL içinden BC'yi tekrar çıkarır; bölüm + 8 (tile ID) A'da döner, kalan HL'de kalır
 .extractDigit:
-    ld a, 8              ; '0' tile indeksi
-.subLoop:
-    push hl
-    ld a, l
-    sub c
-    ld l, a
-    ld a, h
-    sbc b
-    ld h, a
-    jr c, .restoreAndExit
-    pop af               ; eski HL'yi at
-    inc a
-    ; A'yı korumak için stack kullan
-    push af
-    ld a, [wDigits5]     ; geçici kullanılmıyor; aşağıda tekrar ayarlanır
-    pop af
-    ; Daha temiz: sayacı C/B bozmadan E'de tutalım
-    jr .subLoop
-
-.restoreAndExit:
-    pop hl
-    ; Tam sayım için doğrudan 16-bit çıkarma döngüsü
-    ld e, 8
+    ld e, 8              ; '0' tile indeksi
 .countLoop:
     ld a, l
     sub c
@@ -1159,12 +1137,12 @@ GetLootTileAndAttr:
     ld c, $00
     ret
 
-; --- Tuş Okuma ---
+; --- Tuş Okuma (hardware.inc v6.0.0) ---
 ReadInputs:
     ld a, [wJoypad]
     ld [wPrevJoypad], a
 
-    ld a, P1F_GET_DPAD
+    ld a, JOYP_GET_CTRL_PAD
     ld [rP1], a
     ld a, [rP1]
     ld a, [rP1]
@@ -1172,7 +1150,7 @@ ReadInputs:
     and $0F
     ld b, a
 
-    ld a, P1F_GET_BTN
+    ld a, JOYP_GET_BUTTONS
     ld [rP1], a
     ld a, [rP1]
     ld a, [rP1]
@@ -1182,7 +1160,7 @@ ReadInputs:
     or b
     ld [wJoypad], a
 
-    ld a, P1F_GET_NONE
+    ld a, JOYP_GET_NONE
     ld [rP1], a
     ret
 
