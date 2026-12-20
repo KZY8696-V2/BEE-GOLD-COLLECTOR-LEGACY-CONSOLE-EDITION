@@ -1,1 +1,85 @@
+name: Build DMG, GBC & Dual ROMs (Windows Native RGBDS v1.0.4)
 
+on:
+  push:
+    paths:
+      - "OS/CONSOLES/GB-GBC/**"
+      - ".github/workflows/build-gbc.yml"
+  pull_request:
+    paths:
+      - "OS/CONSOLES/GB-GBC/**"
+      - ".github/workflows/build-gbc.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download and extract RGBDS v1.0.4 win64
+        shell: pwsh
+        run: |
+          $rgbdsDir = Join-Path $env:RUNNER_TEMP "rgbds-win64"
+          $zipPath = Join-Path $env:RUNNER_TEMP "rgbds-win64.zip"
+          New-Item -ItemType Directory -Force -Path $rgbdsDir | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/gbdev/rgbds/releases/download/v1.0.4/rgbds-win64.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $rgbdsDir -Force
+
+      - name: Download hardware.inc if missing
+        shell: pwsh
+        working-directory: OS/CONSOLES/GB-GBC
+        run: |
+          if (-not (Test-Path "hardware.inc")) {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/gbdev/hardware.inc/master/hardware.inc" -OutFile "hardware.inc"
+          }
+
+      - name: Build DMG ROM (bee_gold_dmg.gb)
+        shell: pwsh
+        working-directory: OS/CONSOLES/GB-GBC
+        run: |
+          $rgbdsDir = Join-Path $env:RUNNER_TEMP "rgbds-win64"
+          & "$rgbdsDir\rgbasm.exe" -o main_dmg.o main.asm
+          & "$rgbdsDir\rgblink.exe" -o bee_gold_dmg.gb main_dmg.o
+          & "$rgbdsDir\rgbfix.exe" -v -p 0xFF -t "BEEGOLD" bee_gold_dmg.gb
+
+      - name: Build GBC ROM (bee_gold_gbc.gbc)
+        shell: pwsh
+        working-directory: OS/CONSOLES/GB-GBC
+        run: |
+          $rgbdsDir = Join-Path $env:RUNNER_TEMP "rgbds-win64"
+          & "$rgbdsDir\rgbasm.exe" -o main_gbc.o main.asm
+          & "$rgbdsDir\rgblink.exe" -o bee_gold_gbc.gbc main_gbc.o
+          & "$rgbdsDir\rgbfix.exe" -v -p 0xFF -C -t "BEEGOLD" bee_gold_gbc.gbc
+
+      - name: Build Dual DMG+GBC ROM (bee_gold_dual.gbc)
+        shell: pwsh
+        working-directory: OS/CONSOLES/GB-GBC
+        run: |
+          $rgbdsDir = Join-Path $env:RUNNER_TEMP "rgbds-win64"
+          & "$rgbdsDir\rgbasm.exe" -o main_dual.o main.asm
+          & "$rgbdsDir\rgblink.exe" -o bee_gold_dual.gbc main_dual.o
+          & "$rgbdsDir\rgbfix.exe" -v -p 0xFF -c -t "BEEGOLD" bee_gold_dual.gbc
+
+      - name: Upload DMG ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bee-gold-collector-dmg
+          path: OS/CONSOLES/GB-GBC/bee_gold_dmg.gb
+          if-no-files-found: error
+
+      - name: Upload GBC ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bee-gold-collector-gbc
+          path: OS/CONSOLES/GB-GBC/bee_gold_gbc.gbc
+          if-no-files-found: error
+
+      - name: Upload Dual DMG+GBC ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bee-gold-collector-dual
+          path: OS/CONSOLES/GB-GBC/bee_gold_dual.gbc
+          if-no-files-found: error
