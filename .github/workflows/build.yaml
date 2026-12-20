@@ -21,19 +21,22 @@ jobs:
 
       - name: Download and extract RGBDS v1.0.4 win64
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $rgbdsDir = Join-Path $env:RUNNER_TEMP "rgbds-win64"
-          $zipPath = Join-Path $env:RUNNER_TEMP "rgbds-win64.zip"
           New-Item -ItemType Directory -Force -Path $rgbdsDir | Out-Null
-          Invoke-WebRequest -Uri "https://github.com" -OutFile $zipPath
-          Expand-Archive -Path $zipPath -DestinationPath $rgbdsDir -Force
+          gh release download v1.0.4 -R gbdev/rgbds -p "rgbds-win64.zip" -D $env:RUNNER_TEMP
+          Expand-Archive -Path (Join-Path $env:RUNNER_TEMP "rgbds-win64.zip") -DestinationPath $rgbdsDir -Force
 
       - name: Download hardware.inc if missing
         shell: pwsh
         working-directory: OS/CONSOLES/GB-GBC
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if (-not (Test-Path "hardware.inc")) {
-            Invoke-WebRequest -Uri "https://githubusercontent.com" -OutFile "hardware.inc"
+            gh api repos/gbdev/hardware.inc/contents/hardware.inc -H "Accept: application/vnd.github.raw" > hardware.inc
           }
 
       - name: Build DMG ROM (bee_gold_dmg.gb)
