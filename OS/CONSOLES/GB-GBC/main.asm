@@ -1,8 +1,13 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR (BGC) - HARDWARE.INC v6.0.0 UYUMLU TAM SÜRÜM (RGBDS)
+; BEE GOLD COLLECTOR (BGC) - BGC-LCE 1.0.0
+; HARDWARE.INC v6.0.0 UYUMLU TAM SÜRÜM (RGBDS)
 ; ============================================================================
 
 INCLUDE "hardware.inc"
+
+DEF _SCRN0       EQU TILEMAP0
+DEF _SCRN1       EQU TILEMAP1
+DEF IEF_VBLANK   EQU IE_VBLANK
 
 DEF STATE_MENU     EQU 0
 DEF STATE_PLAYING  EQU 1
