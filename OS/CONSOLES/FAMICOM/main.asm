@@ -18,6 +18,8 @@
 fc_state:        .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
 fc_mode:         .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
 fc_pause_sel:    .res 1  ; 0=Resume, 1=Main Menu
+fc_nmi_ready:    .res 1
+fc_draw_req:     .res 1  ; 1=Boot, 2=Menu, 3=HudBase, 4=GameOver, 5=Pause, 6=ClearPause
 
 fc_pad1:         .res 1
 fc_pad1_prev:    .res 1
@@ -143,15 +145,78 @@ RESET:
   lda #$01
   sta fc_bee2_pat
 
+  jsr FC_PpuOff
   jsr FC_LoadPalettes
   jsr FC_DrawBoot
+  jsr FC_PpuOn
 
   lda #%10001000
   sta $2000
-  lda #%00011110
-  sta $2001
 
 FC_Loop:
+  lda fc_nmi_ready
+  beq FC_Loop
+  lda #$00
+  sta fc_nmi_ready
+
+  lda fc_draw_req
+  beq @loop_end
+  sta fc_t1
+  lda #$00
+  sta fc_draw_req
+
+  lda fc_t1
+  cmp #$01
+  beq @do_boot
+  cmp #$02
+  beq @do_menu
+  cmp #$03
+  beq @do_hud
+  cmp #$04
+  beq @do_over
+  cmp #$05
+  beq @do_pause
+  cmp #$06
+  beq @do_clrp
+  jmp @loop_end
+
+@do_boot:
+  jsr FC_PpuOff
+  jsr FC_DrawBoot
+  jsr FC_PpuOn
+  jmp @loop_end
+
+@do_menu:
+  jsr FC_PpuOff
+  jsr FC_DrawMenu
+  jsr FC_PpuOn
+  jmp @loop_end
+
+@do_hud:
+  jsr FC_PpuOff
+  jsr FC_DrawHudBase
+  jsr FC_UpdateLiveHud
+  jsr FC_PpuOn
+  jmp @loop_end
+
+@do_over:
+  jsr FC_PpuOff
+  jsr FC_DrawOver
+  jsr FC_PpuOn
+  jmp @loop_end
+
+@do_pause:
+  jsr FC_PpuOff
+  jsr FC_DrawPause
+  jsr FC_PpuOn
+  jmp @loop_end
+
+@do_clrp:
+  jsr FC_PpuOff
+  jsr FC_ClearPause
+  jsr FC_PpuOn
+
+@loop_end:
   jmp FC_Loop
 
 NMI:
@@ -186,7 +251,8 @@ NMI:
   beq @exit
   lda #$01
   sta fc_state
-  jsr FC_DrawMenu
+  lda #$02
+  sta fc_draw_req
   jmp @exit
 
 @st_menu:
@@ -196,7 +262,8 @@ NMI:
   lda fc_mode
   eor #$01
   sta fc_mode
-  jsr FC_DrawMenu
+  lda #$02
+  sta fc_draw_req
 @m_pat:
   lda fc_pad1_new
   and #%10000000
@@ -204,7 +271,8 @@ NMI:
   lda fc_bee1_pat
   eor #$01
   sta fc_bee1_pat
-  jsr FC_DrawMenu
+  lda #$02
+  sta fc_draw_req
 @m_go:
   lda fc_pad1_new
   and #%00010000
@@ -220,7 +288,8 @@ NMI:
   sta fc_state
   lda #$00
   sta fc_pause_sel
-  jsr FC_DrawPause
+  lda #$05
+  sta fc_draw_req
   jmp @exit
 
 @run:
@@ -246,7 +315,8 @@ NMI:
   lda fc_pause_sel
   eor #$01
   sta fc_pause_sel
-  jsr FC_DrawPause
+  lda #$05
+  sta fc_draw_req
 @p_ok:
   lda fc_pad1_new
   and #%00010000
@@ -256,12 +326,14 @@ NMI:
   lda #$01
   sta fc_state
   jsr FC_HideSprites
-  jsr FC_DrawMenu
+  lda #$02
+  sta fc_draw_req
   jmp @exit
 @p_res:
   lda #$02
   sta fc_state
-  jsr FC_ClearPause
+  lda #$06
+  sta fc_draw_req
   jmp @exit
 
 @st_over:
@@ -271,18 +343,36 @@ NMI:
   lda #$01
   sta fc_state
   jsr FC_HideSprites
-  jsr FC_DrawMenu
+  lda #$02
+  sta fc_draw_req
 
 @exit:
+  lda $2002
   lda #$00
   sta $2005
   sta $2005
+  lda #$01
+  sta fc_nmi_ready
   pla
   tay
   pla
   tax
   pla
   rti
+
+FC_PpuOff:
+  lda #$00
+  sta $2001
+  rts
+
+FC_PpuOn:
+  lda $2002
+  lda #$00
+  sta $2005
+  sta $2005
+  lda #%00011110
+  sta $2001
+  rts
 
 FC_StartGame:
   lda #$02
@@ -362,8 +452,8 @@ FC_StartGame:
   dex
   bpl @fl
 
-  jsr FC_DrawHudBase
-  jsr FC_UpdateLiveHud
+  lda #$03
+  sta fc_draw_req
   rts
 
 FC_SpawnItem:
@@ -441,7 +531,8 @@ FC_UpdateTimer:
 @exp:
   lda #$04
   sta fc_state
-  jsr FC_DrawOver
+  lda #$04
+  sta fc_draw_req
   rts
 
 FC_UpdateBees:
@@ -846,7 +937,8 @@ FC_HitB1:
 @ov:
   lda #$04
   sta fc_state
-  jsr FC_DrawOver
+  lda #$04
+  sta fc_draw_req
 @r:
   rts
 
@@ -862,7 +954,8 @@ FC_HitB2:
 @ov:
   lda #$04
   sta fc_state
-  jsr FC_DrawOver
+  lda #$04
+  sta fc_draw_req
 @r:
   rts
 
