@@ -83,25 +83,26 @@ fc_oam:          .res 256
 FC_IS_ORIGINAL_COPY:
   .byte $01
 
+; All screen strings are <= 28 chars so starting column <= 4 never wraps past 32 cols
 FC_PATCH_AUTHOR:
-  .byte "PATCHER SLOT - ROM PATCH AUTHOR INFO"
+  .byte "PATCHER SLOT: PATCH AUTHOR  "
 FC_PATCH_USER:
-  .byte "USER SLOT - PATCHED PLAYER INFO     "
+  .byte "USER SLOT: PATCHED USER     "
 
 FC_STR_ORIG:
-  .byte "ORIGINAL COPY - UNMODIFIED RETAIL ROM"
+  .byte "ORIGINAL COPY - RETAIL ROM  "
 FC_STR_KGAMER:
-  .byte "KGAMER GAMES - STUDIO BRAND HEADER   "
+  .byte "KGAMER GAMES - PUBLISHER    "
 FC_STR_TITLE_1:
-  .byte "BEE GOLD COLLECTOR - MAIN GAME TITLE "
+  .byte "BEE GOLD COLLECTOR          "
 FC_STR_TITLE_2:
-  .byte "LEGACY CONSOLE EDITION - SUBTITLE    "
+  .byte "LEGACY CONSOLE EDITION      "
 FC_STR_VER:
-  .byte "VER 1.0-LCE-FC - FC BUILD VERSION    "
+  .byte "VER 1.0-LCE-FC              "
 FC_STR_PAT_YB:
-  .byte "PATTERN: YELLOW-BLACK - BEE STRIPE 1"
+  .byte "PATTERN: YELLOW-BLACK       "
 FC_STR_PAT_BY:
-  .byte "PATTERN: BLACK-YELLOW - BEE STRIPE 2"
+  .byte "PATTERN: BLACK-YELLOW       "
 
 RESET:
   sei
@@ -1192,62 +1193,62 @@ FC_LoadPalettes:
 FC_DrawBoot:
   jsr FC_ClrNT
   ldx #4
-  ldy #9
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @b1:
   lda FC_STR_ORIG, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b1
 
   ldx #7
-  ldy #10
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @b2:
   lda FC_STR_KGAMER, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b2
 
   lda FC_IS_ORIGINAL_COPY
   bne @skip_fc_patch
 
   ldx #10
-  ldy #10
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @b3:
   lda FC_PATCH_AUTHOR, x
   sta $2007
   inx
-  cpx #36
+  cpx #28
   bne @b3
 
 @skip_fc_patch:
   ldx #13
-  ldy #9
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @b5:
   lda FC_STR_VER, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b5
 
   ldx #18
-  ldy #10
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @b6:
   lda FC_StrStart, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b6
   rts
 
@@ -1261,40 +1262,40 @@ FC_DrawMenu:
   lda FC_STR_KGAMER, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m0
 
   ldx #4
-  ldy #7
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @m1:
   lda FC_STR_TITLE_1, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m1
 
   ldx #5
-  ldy #5
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @m1b:
   lda FC_STR_TITLE_2, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m1b
 
   ldx #8
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @m2:
   lda FC_LblHigh, x
   sta $2007
   inx
-  cpx #37
+  cpx #13
   bne @m2
   lda fc_high_lo
   sta fc_val_lo
@@ -1303,14 +1304,14 @@ FC_DrawMenu:
   jsr FC_PrintDec16
 
   ldx #10
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @m3:
   lda FC_LblAllTime, x
   sta $2007
   inx
-  cpx #37
+  cpx #15
   bne @m3
   lda fc_alltime_lo
   sta fc_val_lo
@@ -1319,7 +1320,7 @@ FC_DrawMenu:
   jsr FC_PrintDec16
 
   ldx #13
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   lda fc_mode
   beq @mn
@@ -1328,7 +1329,7 @@ FC_DrawMenu:
   lda FC_LblRace, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mr
   jmp @mp
 @mn:
@@ -1337,12 +1338,12 @@ FC_DrawMenu:
   lda FC_LblNorm, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mn2
 
 @mp:
   ldx #15
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   lda fc_bee1_pat
   beq @pyb
@@ -1351,7 +1352,7 @@ FC_DrawMenu:
   lda FC_STR_PAT_BY, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @pby
   jmp @ml
 @pyb:
@@ -1360,67 +1361,67 @@ FC_DrawMenu:
   lda FC_STR_PAT_YB, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @pyb2
 
 @ml:
   lda FC_IS_ORIGINAL_COPY
   bne @skip_fc_user
   ldx #18
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @ml2:
   lda FC_PATCH_USER, x
   sta $2007
   inx
-  cpx #36
+  cpx #28
   bne @ml2
 
 @skip_fc_user:
   ldx #21
-  ldy #4
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @mh:
   lda FC_StrHelp, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mh
   rts
 
 FC_DrawHudBase:
   jsr FC_ClrNT
   ldx #1
-  ldy #2
+  ldy #1
   jsr FC_AddrXY
   ldx #$00
 @h1:
   lda FC_HudLine1, x
   sta $2007
   inx
-  cpx #37
+  cpx #29
   bne @h1
 
   lda fc_mode
   beq @done
   ldx #2
-  ldy #2
+  ldy #1
   jsr FC_AddrXY
   ldx #$00
 @h2:
   lda FC_STR_PAT_YB, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @h2
 @done:
   rts
 
 FC_UpdateLiveHud:
   ldx #1
-  ldy #7
+  ldy #5
   jsr FC_AddrXY
   lda fc_p1_score_lo
   sta fc_val_lo
@@ -1429,7 +1430,7 @@ FC_UpdateLiveHud:
   jsr FC_PrintDec16
 
   ldx #1
-  ldy #19
+  ldy #15
   jsr FC_AddrXY
   lda fc_b1_lives
   clc
@@ -1437,7 +1438,7 @@ FC_UpdateLiveHud:
   sta $2007
 
   ldx #1
-  ldy #29
+  ldy #21
   jsr FC_AddrXY
   jsr FC_CalcSec
   sta fc_val_lo
@@ -1448,7 +1449,7 @@ FC_UpdateLiveHud:
   lda fc_mode
   beq @end_fc_hud
   ldx #2
-  ldy #20
+  ldy #15
   jsr FC_AddrXY
   lda #'P'
   sta $2007
@@ -1587,7 +1588,7 @@ FC_PrintDec2:
 
 FC_DrawPause:
   ldx #12
-  ldy #6
+  ldy #2
   jsr FC_AddrXY
   lda fc_pause_sel
   bne @p_menu
@@ -1596,7 +1597,7 @@ FC_DrawPause:
   lda FC_PauseResume, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @p1
   rts
 @p_menu:
@@ -1605,15 +1606,15 @@ FC_DrawPause:
   lda FC_PauseMenu, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @p2
   rts
 
 FC_ClearPause:
   ldx #12
-  ldy #6
+  ldy #2
   jsr FC_AddrXY
-  ldx #37
+  ldx #28
   lda #' '
 @cp:
   sta $2007
@@ -1623,14 +1624,14 @@ FC_ClearPause:
 
 FC_DrawOver:
   ldx #14
-  ldy #7
+  ldy #2
   jsr FC_AddrXY
   ldx #$00
 @go:
   lda FC_OverText, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @go
   rts
 
@@ -1725,25 +1726,25 @@ FC_Palette:
   .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $0F, $16, $20
 
 FC_LblHigh:
-  .byte "HIGH SCORE: - BEST RUN SCORE RECORD"
+  .byte "HIGH SCORE:  "
 FC_LblAllTime:
-  .byte "ALL-TIME SUM: - CUMULATIVE POINTS  "
+  .byte "ALL-TIME SUM:  "
 FC_LblNorm:
-  .byte "MODE: NORMAL 15.0S - SINGLE PLAYER "
+  .byte "MODE: NORMAL 15.0S - SOLO   "
 FC_LblRace:
-  .byte "MODE: BEE RACE 17.5S - 2P RANDOM   "
+  .byte "MODE: BEE RACE 17.5S - 2P   "
 FC_HudLine1:
-  .byte "SCR:00000 LIF:3 TIM:15S - LIVE HUD   "
+  .byte "SCR:00000 L:3 T:15S          "
 FC_PauseResume:
-  .byte "[RESUME]   MAIN MENU - PAUSE OPTION"
+  .byte "[RESUME]  MAIN MENU         "
 FC_PauseMenu:
-  .byte " RESUME   [MAIN MENU] - PAUSE OPTION"
+  .byte " RESUME  [MAIN MENU]        "
 FC_OverText:
-  .byte "GAME OVER - PRESS START FOR MENU     "
+  .byte "GAME OVER - START FOR MENU  "
 FC_StrStart:
-  .byte "PRESS START - OPEN MAIN MENU SCREEN  "
+  .byte "PRESS START - OPEN MENU     "
 FC_StrHelp:
-  .byte "SEL:MODE A:STRIPE START:PLAY         "
+  .byte "SEL:MODE A:STRP START:PLAY  "
 
 .segment "VECTORS"
   .word NMI
