@@ -1,25 +1,23 @@
 ; ============================================================================
 ; BEE GOLD COLLECTOR LEGACY CONSOLE EDITION - VERSION: 1.0LCE-NES
-; Target: Nintendo Entertainment System (iNES Mapper 0 - NROM)
-; Assembler: ca65 / ld65
+; Target: Nintendo Entertainment System (NROM / Mapper 0)
+; Build:
+;   ca65 bee_gold_nes.asm -o bee_gold_nes.o
+;   ld65 bee_gold_nes.o -C nrom.cfg -o BeeGold_1.0LCE-NES.nes
 ; ============================================================================
 
 .segment "HEADER"
-  .byte "NES", $1A        ; iNES magic
-  .byte $02              ; 2 x 16KB PRG-ROM
-  .byte $01              ; 1 x 8KB CHR-ROM
+  .byte "NES", $1A
+  .byte $02              ; 32KB PRG-ROM
+  .byte $01              ; 8KB CHR-ROM
   .byte $01              ; Vertical mirroring, Mapper 0
   .byte $00
   .byte $00, $00, $00, $00, $00, $00, $00
 
-; ----------------------------------------------------------------------------
-; ZEROPAGE VARIABLES ($00-$FF)
-; ----------------------------------------------------------------------------
 .segment "ZEROPAGE"
-game_state:      .res 1  ; 0=Boot/License, 1=Main Menu, 2=Playing, 3=Paused, 4=GameOver
+game_state:      .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
 game_mode:       .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
 pause_sel:       .res 1  ; 0=Resume, 1=Main Menu
-menu_sel:        .res 1  ; 0=Normal Mode, 1=BeeRace Mode
 
 pad1:            .res 1
 pad1_prev:       .res 1
@@ -29,78 +27,80 @@ pad2_prev:       .res 1
 pad2_new:        .res 1
 
 rng_seed:        .res 2
-p1_is_p1:        .res 1  ; 1 if Bee1=P1, 0 if Bee1=P2 (randomized on BeeRace start)
-bee1_pattern:    .res 1  ; 0 = Yellow-Black, 1 = Black-Yellow
-bee2_pattern:    .res 1  ; 1 = Black-Yellow, 0 = Yellow-Black
+p1_is_p1:        .res 1  ; 1: Bee1=P1, Bee2=P2 | 0: Bee1=P2, Bee2=P1
+bee1_pattern:    .res 1  ; 0: YELLOW-BLACK, 1: BLACK-YELLOW
+bee2_pattern:    .res 1
 
 bee1_x:          .res 1
 bee1_y:          .res 1
 bee1_alive:      .res 1
 bee1_lives:      .res 1
-bee1_life_meter: .res 1  ; fills up to 5 -> grants +2 lives
+bee1_meter:      .res 1  ; Collects 5 items to grant +2 lives
 
 bee2_x:          .res 1
 bee2_y:          .res 1
 bee2_alive:      .res 1
 bee2_lives:      .res 1
-bee2_life_meter: .res 1
+bee2_meter:      .res 1
 
-timer_ticks:     .res 2  ; NTSC 60Hz ticks (15.0s = 900, 17.5s = 1050)
+timer_ticks:     .res 2  ; 15.0s = 900 frames, 17.5s = 1050 frames (60Hz NTSC)
 anim_tick:       .res 1
-scroll_drift:    .res 1
 temp1:           .res 1
 temp2:           .res 1
 temp3:           .res 1
 
-; Score fields (16-bit little endian)
-cur_score_lo:    .res 1
-cur_score_hi:    .res 1
+p1_score_lo:     .res 1
+p1_score_hi:     .res 1
+p2_score_lo:     .res 1
+p2_score_hi:     .res 1
 high_score_lo:   .res 1
 high_score_hi:   .res 1
-alltime_lo:      .res 1  ; Never reset on death or mode change
+alltime_lo:      .res 1  ; Persistent all-time score sum
 alltime_hi:      .res 1
 
-; Entities (4 items, 4 flies)
+dec_buf:         .res 5
+val_lo:          .res 1
+val_hi:          .res 1
+
 item_active:     .res 4
 item_x:          .res 4
 item_y:          .res 4
 item_type:       .res 4  ; 0=Bronze(15), 1=Silver(25), 2=Gold(50), 3=Ingot(75), 4=Diamond(100)
 
-fly_active:      .res 4
-fly_x:           .res 4
-fly_y:           .res 4
-fly_spd:         .res 4
+fly_active:      .res 3
+fly_x:           .res 3
+fly_y:           .res 3
+fly_spd:         .res 3
 
-; ----------------------------------------------------------------------------
-; OAM BUFFER ($0200-$02FF)
-; ----------------------------------------------------------------------------
 .segment "OAM"
 oam_buf:         .res 256
 
-; ----------------------------------------------------------------------------
-; PRG-ROM CODE
-; ----------------------------------------------------------------------------
 .segment "CODE"
 
-; Patchable license slots (12 chars each, space-padded)
-; Replace bytes directly in ROM/IPS patcher to set Patcher Name and User Name.
+; 1 = Original copy (hides patcher and user slots), 0 = Displays patcher and user slots
+IS_ORIGINAL_COPY:
+  .byte $01
+
+; Screen text constants explaining what each display field represents
 PATCH_AUTHOR_SLOT:
-  .byte "PATCHER:NONE"
+  .byte "PATCHER SLOT - ROM PATCH AUTHOR INFO"
 PATCH_USER_SLOT:
-  .byte "USER:NONE   "
+  .byte "USER SLOT - PATCHED PLAYER INFO     "
 
 STR_ORIGINAL_COPY:
-  .byte "ORIGINAL COPY"
+  .byte "ORIGINAL COPY - UNMODIFIED RETAIL ROM"
 STR_KGAMER:
-  .byte "KGAMER GAMES"
-STR_TITLE:
-  .byte "BEE GOLD COLLECTOR LEGACY CONSOLE EDITION"
+  .byte "KGAMER GAMES - STUDIO BRAND HEADER   "
+STR_TITLE_1:
+  .byte "BEE GOLD COLLECTOR - MAIN GAME TITLE "
+STR_TITLE_2:
+  .byte "LEGACY CONSOLE EDITION - SUBTITLE    "
 STR_VER_NES:
-  .byte "VER 1.0LCE-NES"
-STR_DESEN_YB:
-  .byte "DESEN: SARI-SIYAH"
-STR_DESEN_BY:
-  .byte "DESEN: SIYAH-SARI"
+  .byte "VER 1.0LCE-NES - NES BUILD VERSION   "
+STR_PATTERN_YB:
+  .byte "PATTERN: YELLOW-BLACK - BEE STRIPE 1"
+STR_PATTERN_BY:
+  .byte "PATTERN: BLACK-YELLOW - BEE STRIPE 2"
 
 RESET:
   sei
@@ -135,19 +135,15 @@ RESET:
   bit $2002
   bpl @wb2
 
-  ; Initialize persistent All-Time Score & High Score once on power-up
-  lda #$00
-  sta alltime_lo
-  sta alltime_hi
-  sta high_score_lo
-  sta high_score_hi
   lda #$A7
   sta rng_seed
   lda #$5D
   sta rng_seed+1
-
   lda #$00
-  sta game_state
+  sta bee1_pattern
+  lda #$01
+  sta bee2_pattern
+
   jsr LoadPalettes
   jsr DrawBootScreen
 
@@ -159,9 +155,6 @@ RESET:
 MainLoop:
   jmp MainLoop
 
-; ----------------------------------------------------------------------------
-; NMI HANDLER (60Hz Frame Update)
-; ----------------------------------------------------------------------------
 NMI:
   pha
   txa
@@ -169,7 +162,6 @@ NMI:
   tya
   pha
 
-  ; DMA OAM
   lda #$00
   sta $2003
   lda #>oam_buf
@@ -180,86 +172,102 @@ NMI:
   jsr ReadControllers
 
   lda game_state
-  cmp #$00
-  beq @do_boot
+  beq @st_boot
   cmp #$01
-  beq @do_menu
+  beq @st_menu
   cmp #$02
-  beq @do_play
+  beq @st_play
   cmp #$03
-  beq @do_pause
-  jmp @do_gameover
+  beq @st_pause
+  jmp @st_gameover
 
-@do_boot:
+@st_boot:
   lda pad1_new
-  and #%00010000 ; Start button
+  and #%00010000 ; START enters main menu
   beq @nmi_end
   lda #$01
   sta game_state
   jsr DrawMainMenu
   jmp @nmi_end
 
-@do_menu:
+@st_menu:
   lda pad1_new
-  and #%00100000 ; Select toggles mode
-  beq @chk_start
+  and #%00100000 ; SELECT toggles Normal / BeeRace mode
+  beq @chk_pat
   lda game_mode
   eor #$01
   sta game_mode
   jsr DrawMainMenu
+@chk_pat:
+  lda pad1_new
+  and #%10000000 ; A toggles bee stripe pattern
+  beq @chk_start
+  lda bee1_pattern
+  eor #$01
+  sta bee1_pattern
+  jsr DrawMainMenu
 @chk_start:
   lda pad1_new
-  and #%00010000 ; Start begins game
+  and #%00010000 ; START launches gameplay
   beq @nmi_end
   jsr StartNewGame
   jmp @nmi_end
 
-@do_play:
+@st_play:
   lda pad1_new
-  and #%00010000 ; Start toggles Pause Menu
-  beq @run_world
+  and #%00010000 ; START pauses game
+  beq @run_play
   lda #$03
   sta game_state
+  lda #$00
+  sta pause_sel
   jsr DrawPauseOverlay
   jmp @nmi_end
 
-@run_world:
+@run_play:
   jsr UpdateTimer
+  lda game_state
+  cmp #$02
+  bne @nmi_end
   jsr UpdateBees
   jsr UpdateItems
   jsr UpdateFlies
   jsr CheckCollisions
   jsr RenderSprites
+  lda anim_tick
+  and #$07
+  bne @nmi_end
+  jsr UpdateLiveHud
   jmp @nmi_end
 
-@do_pause:
+@st_pause:
   lda pad1_new
-  and #%00100000 ; Select switches Resume (0) / Main Menu (1)
-  beq @chk_pause_start
+  and #%00100000 ; SELECT switches Resume / Main Menu
+  beq @chk_p_ok
   lda pause_sel
   eor #$01
   sta pause_sel
   jsr DrawPauseOverlay
-@chk_pause_start:
+@chk_p_ok:
   lda pad1_new
-  and #%00010000 ; Start confirms selection
+  and #%00010000 ; START confirms pause choice
   beq @nmi_end
   lda pause_sel
-  beq @resume_game
+  beq @do_resume
   lda #$01
   sta game_state
   jsr HideAllSprites
   jsr DrawMainMenu
   jmp @nmi_end
-@resume_game:
+@do_resume:
   lda #$02
   sta game_state
   jsr ClearPauseOverlay
   jmp @nmi_end
 
-@do_gameover:
+@st_gameover:
   lda pad1_new
-  and #%00010000
+  and #%00010000 ; START returns to menu
   beq @nmi_end
   lda #$01
   sta game_state
@@ -277,55 +285,50 @@ NMI:
   pla
   rti
 
-; ----------------------------------------------------------------------------
-; GAME LOGIC SUBROUTINES
-; ----------------------------------------------------------------------------
 StartNewGame:
   lda #$02
   sta game_state
   lda #$00
-  sta cur_score_lo
-  sta cur_score_hi
-  sta scroll_drift
-  sta bee1_life_meter
-  sta bee2_life_meter
+  sta p1_score_lo
+  sta p1_score_hi
+  sta p2_score_lo
+  sta p2_score_hi
+  sta bee1_meter
+  sta bee2_meter
 
-  ; Starting lives = 3
   lda #$03
   sta bee1_lives
   lda #$01
   sta bee1_alive
-  lda #64
+  lda #56
   sta bee1_x
-  lda #100
+  lda #104
   sta bee1_y
 
-  ; Timer: Normal = 15.0s (900 ticks @ 60Hz), BeeRace = 17.5s (1050 ticks)
   lda game_mode
-  bne @init_beerace
+  bne @setup_race
 
-  ; Normal mode: single player
   lda #$00
   sta bee2_alive
-  lda #<900
+  sta bee2_lives
+  lda #<900        ; 15.0s normal round
   sta timer_ticks
   lda #>900
   sta timer_ticks+1
-  jmp @spawn_init
+  jmp @init_ent
 
-@init_beerace:
-  ; Auto 2-player, random P1/P2 assignment, Yellow-Black vs Black-Yellow patterns
+@setup_race:
   lda #$01
   sta bee2_alive
   lda #$03
   sta bee2_lives
-  lda #64
+  lda #56
   sta bee1_x
-  lda #76
+  lda #80
   sta bee1_y
-  lda #64
+  lda #56
   sta bee2_x
-  lda #148
+  lda #152
   sta bee2_y
 
   jsr NextRNG
@@ -338,80 +341,78 @@ StartNewGame:
   eor #$01
   sta bee2_pattern
 
-  lda #<1050
+  lda #<1050       ; 17.5s BeeRace round
   sta timer_ticks
   lda #>1050
   sta timer_ticks+1
 
-@spawn_init:
-  jsr InitEntities
-  jsr DrawHudScreen
-  rts
-
-InitEntities:
+@init_ent:
   ldx #$03
-@loop:
+@il:
   lda #$01
   sta item_active, x
-  sta fly_active, x
-  jsr SpawnSingleItem
-  jsr SpawnSingleFly
+  jsr SpawnItem
   dex
-  bpl @loop
+  bpl @il
+
+  ldx #$02
+@fl:
+  lda #$01
+  sta fly_active, x
+  jsr SpawnFly
+  dex
+  bpl @fl
+
+  jsr DrawHudBase
+  jsr UpdateLiveHud
   rts
 
-SpawnSingleItem:
-  ; X = item index (0..3)
+SpawnItem:
   jsr NextRNG
   and #$7F
   clc
-  adc #110
+  adc #112
   sta item_x, x
   jsr NextRNG
   and #$7F
   clc
-  adc #44
+  adc #48
   sta item_y, x
 
-  ; Rare drop roll (0..99):
-  ; 0..1 -> Diamond (100), 2..6 -> Ingot (75), 7..29 -> Gold (50), 30..59 -> Silver (25), 60..99 -> Bronze (15)
   jsr NextRNG
-  sta temp1
-  lda #$00
 @mod100:
   cmp #100
-  bcc @got_roll
+  bcc @rolled
   sec
   sbc #100
   jmp @mod100
-@got_roll:
-  cmp #2
-  bcc @set_dia
-  cmp #7
-  bcc @set_ing
-  cmp #30
-  bcc @set_gld
-  cmp #60
-  bcc @set_slv
-  lda #$00 ; Bronze
-  jmp @store_type
-@set_dia:
+@rolled:
+  cmp #2           ; 2% Diamond (100)
+  bcc @s_dia
+  cmp #7           ; 5% Ingot (75)
+  bcc @s_ing
+  cmp #30          ; 23% Gold (50)
+  bcc @s_gld
+  cmp #60          ; 30% Silver (25)
+  bcc @s_slv
+  lda #$00         ; 40% Bronze (15)
+  jmp @s_done
+@s_dia:
   lda #$04
-  jmp @store_type
-@set_ing:
+  jmp @s_done
+@s_ing:
   lda #$03
-  jmp @store_type
-@set_gld:
+  jmp @s_done
+@s_gld:
   lda #$02
-  jmp @store_type
-@set_slv:
+  jmp @s_done
+@s_slv:
   lda #$01
-@store_type:
+@s_done:
   sta item_type, x
   rts
 
-SpawnSingleFly:
-  ; X = fly index (0..3)
+SpawnFly:
   jsr NextRNG
   and #$7F
   clc
@@ -420,7 +421,7 @@ SpawnSingleFly:
   jsr NextRNG
   and #$7F
   clc
-  adc #40
+  adc #48
   sta fly_y, x
   jsr NextRNG
   and #$01
@@ -433,71 +434,62 @@ UpdateTimer:
   lda timer_ticks
   bne @dec_lo
   lda timer_ticks+1
-  beq @time_up
+  beq @time_expired
   dec timer_ticks+1
 @dec_lo:
   dec timer_ticks
   rts
-@time_up:
+@time_expired:
   lda #$04
   sta game_state
-  jsr DrawGameOverScreen
+  jsr DrawGameOver
   rts
 
 UpdateBees:
-  ; Slight forward drift across screen while keeping movement strictly inside [16..232, 32..216]
-  lda anim_tick
-  and #$03
-  bne @move_p1
-  inc scroll_drift
-
-@move_p1:
   lda bee1_alive
-  beq @chk_bee2
+  beq @move_b2
 
-  ; Choose pad for Bee1 (if BeeRace and p1_is_p1==0, Bee1 uses pad2)
   lda game_mode
-  beq @use_pad1_b1
+  beq @b1_p1
   lda p1_is_p1
-  bne @use_pad1_b1
+  bne @b1_p1
   lda pad2
-  jmp @apply_b1
-@use_pad1_b1:
+  jmp @b1_ctrl
+@b1_p1:
   lda pad1
-@apply_b1:
+@b1_ctrl:
   sta temp1
 
-  ; Slight forward drift (+1 every 4 frames)
   lda anim_tick
   and #$03
-  bne @dpad_b1
+  bne @b1_dpad
   inc bee1_x
-@dpad_b1:
+@b1_dpad:
   lda temp1
-  and #%00001000 ; Up
-  beq @b1_down
+  and #%00001000
+  beq @b1_dn
   dec bee1_y
   dec bee1_y
-@b1_down:
+@b1_dn:
   lda temp1
-  and #%00000100 ; Down
-  beq @b1_left
+  and #%00000100
+  beq @b1_lt
   inc bee1_y
   inc bee1_y
-@b1_left:
+@b1_lt:
   lda temp1
-  and #%00000010 ; Left
-  beq @b1_right
+  and #%00000010
+  beq @b1_rt
   dec bee1_x
   dec bee1_x
-@b1_right:
+@b1_rt:
   lda temp1
-  and #%00000001 ; Right
-  beq @clamp_b1
+  and #%00000001
+  beq @b1_clamp
   inc bee1_x
   inc bee1_x
 
-@clamp_b1:
+@b1_clamp:
   lda bee1_x
   cmp #16
   bcs @b1_xmax
@@ -510,59 +502,59 @@ UpdateBees:
   sta bee1_x
 
   lda bee1_y
-  cmp #36
+  cmp #40
   bcs @b1_ymax
-  lda #36
+  lda #40
 @b1_ymax:
-  cmp #216
+  cmp #214
   bcc @b1_yok
-  lda #216
+  lda #214
 @b1_yok:
   sta bee1_y
 
-@chk_bee2:
+@move_b2:
   lda bee2_alive
-  beq @bees_done
+  beq @done_bees
 
   lda p1_is_p1
-  bne @use_pad2_b2
+  bne @b2_p2
   lda pad1
-  jmp @apply_b2
-@use_pad2_b2:
+  jmp @b2_ctrl
+@b2_p2:
   lda pad2
-@apply_b2:
+@b2_ctrl:
   sta temp1
 
   lda anim_tick
   and #$03
-  bne @dpad_b2
+  bne @b2_dpad
   inc bee2_x
-@dpad_b2:
+@b2_dpad:
   lda temp1
   and #%00001000
-  beq @b2_down
+  beq @b2_dn
   dec bee2_y
   dec bee2_y
-@b2_down:
+@b2_dn:
   lda temp1
   and #%00000100
-  beq @b2_left
+  beq @b2_lt
   inc bee2_y
   inc bee2_y
-@b2_left:
+@b2_lt:
   lda temp1
   and #%00000010
-  beq @b2_right
+  beq @b2_rt
   dec bee2_x
   dec bee2_x
-@b2_right:
+@b2_rt:
   lda temp1
   and #%00000001
-  beq @clamp_b2
+  beq @b2_clamp
   inc bee2_x
   inc bee2_x
 
-@clamp_b2:
+@b2_clamp:
   lda bee2_x
   cmp #16
   bcs @b2_xmax
@@ -575,204 +567,237 @@ UpdateBees:
   sta bee2_x
 
   lda bee2_y
-  cmp #36
+  cmp #40
   bcs @b2_ymax
-  lda #36
+  lda #40
 @b2_ymax:
-  cmp #216
+  cmp #214
   bcc @b2_yok
-  lda #216
+  lda #214
 @b2_yok:
   sta bee2_y
 
-@bees_done:
+@done_bees:
   rts
 
 UpdateItems:
   ldx #$03
-@loop:
-  lda item_active, x
-  beq @next
+@l:
   dec item_x, x
   lda item_x, x
   cmp #12
-  bcs @next
-  jsr SpawnSingleItem
-@next:
+  bcs @n
+  jsr SpawnItem
+@n:
   dex
-  bpl @loop
+  bpl @l
   rts
 
 UpdateFlies:
-  ldx #$03
-@loop:
-  lda fly_active, x
-  beq @next
+  ldx #$02
+@l:
   lda fly_x, x
   sec
   sbc fly_spd, x
   sta fly_x, x
-  ; Gentle sine-like vertical weave
+
   lda anim_tick
-  lsr
+  lsr a
   clc
-  adc fly_y, x
-  and #$01
-  beq @no_wv
+  adc fly_x, x
+  and #$03
+  beq @dart_up
+  cmp #$02
+  bne @chk_edge
   inc fly_y, x
-@no_wv:
+  jmp @chk_edge
+@dart_up:
+  dec fly_y, x
+@chk_edge:
+  lda fly_y, x
+  cmp #40
+  bcs @fy_max
+  lda #40
+@fy_max:
+  cmp #212
+  bcc @fy_ok
+  lda #212
+@fy_ok:
+  sta fly_y, x
+
   lda fly_x, x
   cmp #12
-  bcs @next
-  jsr SpawnSingleFly
-@next:
+  bcs @n
+  jsr SpawnFly
+@n:
   dex
-  bpl @loop
+  bpl @l
   rts
 
 CheckCollisions:
-  ; Check Bee1 vs Items & Flies
   lda bee1_alive
-  beq @chk_b2_col
+  beq @chk_b2
   lda bee1_x
   sta temp2
   lda bee1_y
   sta temp3
+
   ldx #$03
-@i_loop1:
+@i1:
   lda item_x, x
   sec
   sbc temp2
   clc
   adc #8
-  cmp #16
-  bcs @i_next1
+  cmp #18
+  bcs @i1_n
   lda item_y, x
   sec
   sbc temp3
   clc
   adc #8
-  cmp #16
-  bcs @i_next1
-  jsr AwardItemScore
-  jsr SpawnSingleItem
-@i_next1:
+  cmp #18
+  bcs @i1_n
+  jsr AwardBee1
+  jsr SpawnItem
+@i1_n:
   dex
-  bpl @i_loop1
+  bpl @i1
 
-  ldx #$03
-@f_loop1:
+  ldx #$02
+@f1:
   lda fly_x, x
   sec
   sbc temp2
   clc
-  adc #8
-  cmp #16
-  bcs @f_next1
+  adc #10
+  cmp #20
+  bcs @f1_n
   lda fly_y, x
   sec
   sbc temp3
   clc
-  adc #8
-  cmp #16
-  bcs @f_next1
-  jsr DamageBee1
-  jsr SpawnSingleFly
-@f_next1:
+  adc #10
+  cmp #20
+  bcs @f1_n
+  jsr HitBee1
+  jsr SpawnFly
+@f1_n:
   dex
-  bpl @f_loop1
+  bpl @f1
 
-@chk_b2_col:
+@chk_b2:
   lda bee2_alive
-  beq @col_done
+  beq @col_end
   lda bee2_x
   sta temp2
   lda bee2_y
   sta temp3
+
   ldx #$03
-@i_loop2:
+@i2:
   lda item_x, x
   sec
   sbc temp2
   clc
   adc #8
-  cmp #16
-  bcs @i_next2
+  cmp #18
+  bcs @i2_n
   lda item_y, x
   sec
   sbc temp3
   clc
   adc #8
-  cmp #16
-  bcs @i_next2
-  jsr AwardItemScore
-  jsr SpawnSingleItem
-@i_next2:
+  cmp #18
+  bcs @i2_n
+  jsr AwardBee2
+  jsr SpawnItem
+@i2_n:
   dex
-  bpl @i_loop2
+  bpl @i2
 
-  ldx #$03
-@f_loop2:
+  ldx #$02
+@f2:
   lda fly_x, x
   sec
   sbc temp2
   clc
-  adc #8
-  cmp #16
-  bcs @f_next2
+  adc #10
+  cmp #20
+  bcs @f2_n
   lda fly_y, x
   sec
   sbc temp3
   clc
-  adc #8
-  cmp #16
-  bcs @f_next2
-  jsr DamageBee2
-  jsr SpawnSingleFly
-@f_next2:
+  adc #10
+  cmp #20
+  bcs @f2_n
+  jsr HitBee2
+  jsr SpawnFly
+@f2_n:
   dex
-  bpl @f_loop2
+  bpl @f2
 
-@col_done:
+@col_end:
   rts
 
-AwardItemScore:
-  ; item_type in X: 0->15, 1->25, 2->50, 3->75, 4->100
+AwardBee1:
   ldy item_type, x
-  lda ItemPointsLo, y
+  lda ItemPointsTable, y
   sta temp1
-  jsr AddPoints
 
-  ; Every item collected advances life meter; when full (5), stack +2 lives
-  inc bee1_life_meter
-  lda bee1_life_meter
+  lda p1_score_lo
+  clc
+  adc temp1
+  sta p1_score_lo
+  lda p1_score_hi
+  adc #$00
+  sta p1_score_hi
+
+  jsr AddToAllTimeAndHigh1
+
+  inc bee1_meter
+  lda bee1_meter
   cmp #5
-  bcc @done
+  bcc @r
   lda #$00
-  sta bee1_life_meter
+  sta bee1_meter
   lda bee1_lives
   clc
   adc #$02
   sta bee1_lives
-  lda bee2_alive
-  beq @done
+@r:
+  rts
+
+AwardBee2:
+  ldy item_type, x
+  lda ItemPointsTable, y
+  sta temp1
+
+  lda p2_score_lo
+  clc
+  adc temp1
+  sta p2_score_lo
+  lda p2_score_hi
+  adc #$00
+  sta p2_score_hi
+
+  jsr AddToAllTimeAndHigh2
+
+  inc bee2_meter
+  lda bee2_meter
+  cmp #5
+  bcc @r
+  lda #$00
+  sta bee2_meter
   lda bee2_lives
   clc
   adc #$02
   sta bee2_lives
-@done:
+@r:
   rts
 
-AddPoints:
-  ; Add temp1 (8-bit score delta) to current score, high score, and persistent all-time score
-  lda cur_score_lo
-  clc
-  adc temp1
-  sta cur_score_lo
-  lda cur_score_hi
-  adc #$00
-  sta cur_score_hi
-
+AddToAllTimeAndHigh1:
   lda alltime_lo
   clc
   adc temp1
@@ -781,101 +806,112 @@ AddPoints:
   adc #$00
   sta alltime_hi
 
-  lda cur_score_hi
+  lda p1_score_hi
   cmp high_score_hi
   bcc @ret
-  bne @set_hs
-  lda cur_score_lo
+  bne @set
+  lda p1_score_lo
   cmp high_score_lo
   bcc @ret
-@set_hs:
-  lda cur_score_lo
+@set:
+  lda p1_score_lo
   sta high_score_lo
-  lda cur_score_hi
+  lda p1_score_hi
   sta high_score_hi
 @ret:
   rts
 
-DamageBee1:
-  dec bee1_lives
-  bne @ret1
-  lda #$00
-  sta bee1_alive
-  ; In BeeRace, first to die loses immediately
-  lda game_mode
-  beq @chk_all_dead1
-  lda #$04
-  sta game_state
-  jsr DrawGameOverScreen
-  rts
-@chk_all_dead1:
-  lda bee2_alive
-  bne @ret1
-  lda #$04
-  sta game_state
-  jsr DrawGameOverScreen
-@ret1:
+AddToAllTimeAndHigh2:
+  lda alltime_lo
+  clc
+  adc temp1
+  sta alltime_lo
+  lda alltime_hi
+  adc #$00
+  sta alltime_hi
+
+  lda p2_score_hi
+  cmp high_score_hi
+  bcc @ret
+  bne @set
+  lda p2_score_lo
+  cmp high_score_lo
+  bcc @ret
+@set:
+  lda p2_score_lo
+  sta high_score_lo
+  lda p2_score_hi
+  sta high_score_hi
+@ret:
   rts
 
-DamageBee2:
+HitBee1:
+  dec bee1_lives
+  bne @r
+  lda #$00
+  sta bee1_alive
+  lda game_mode
+  bne @over
+  lda bee2_alive
+  bne @r
+@over:
+  lda #$04
+  sta game_state
+  jsr DrawGameOver
+@r:
+  rts
+
+HitBee2:
   dec bee2_lives
-  bne @ret2
+  bne @r
   lda #$00
   sta bee2_alive
   lda game_mode
-  beq @chk_all_dead2
-  lda #$04
-  sta game_state
-  jsr DrawGameOverScreen
-  rts
-@chk_all_dead2:
+  bne @over
   lda bee1_alive
-  bne @ret2
+  bne @r
+@over:
   lda #$04
   sta game_state
-  jsr DrawGameOverScreen
-@ret2:
+  jsr DrawGameOver
+@r:
   rts
 
-; ----------------------------------------------------------------------------
-; SPRITE RENDERING (Cute Cartoon Pixel-Art Bee + Housefly + Loot)
-; ----------------------------------------------------------------------------
 RenderSprites:
   jsr HideAllSprites
-  ldy #$00 ; OAM byte offset
+  ldy #$00
 
-  ; Bee 1 (uses pattern bee1_pattern: 0=Yellow-Black, 1=Black-Yellow)
   lda bee1_alive
-  beq @render_b2
+  beq @rb2
   lda bee1_x
   sta temp2
   lda bee1_y
   sta temp3
   lda bee1_pattern
-  jsr WriteBeeToOAM
+  jsr DrawBeeOAM
 
-@render_b2:
+@rb2:
   lda bee2_alive
-  beq @render_items
+  beq @ritems
   lda bee2_x
   sta temp2
   lda bee2_y
   sta temp3
   lda bee2_pattern
-  jsr WriteBeeToOAM
+  jsr DrawBeeOAM
 
-@render_items:
+@ritems:
   ldx #$03
-@iloop:
+@il:
   lda item_active, x
-  beq @inext
+  beq @in
   lda item_y, x
   sta oam_buf, y
   lda item_type, x
   clc
-  adc #$10       ; Tiles $10-$14 = Bronze/Silver/Gold/Ingot/Diamond
+  adc #$05
   sta oam_buf+1, y
-  lda #$02       ; Palette 2 (Gold/Cyan)
+  lda #$02
   sta oam_buf+2, y
   lda item_x, x
   sta oam_buf+3, y
@@ -883,46 +919,40 @@ RenderSprites:
   iny
   iny
   iny
-@inext:
+@in:
   dex
-  bpl @iloop
+  bpl @il
 
-@render_flies:
-  ldx #$03
-@floop:
+@rflies:
+  ldx #$02
+@fl:
   lda fly_active, x
-  beq @fnext
-  lda fly_y, x
-  sta oam_buf, y
-  lda #$15       ; Tile $15 = Housefly pixel-art
-  sta oam_buf+1, y
-  lda #$03       ; Palette 3
-  sta oam_buf+2, y
+  beq @fn
   lda fly_x, x
-  sta oam_buf+3, y
-  iny
-  iny
-  iny
-  iny
-@fnext:
+  sta temp2
+  lda fly_y, x
+  sta temp3
+  jsr DrawRealisticFlyOAM
+@fn:
   dex
-  bpl @floop
-
+  bpl @fl
   rts
 
-; Writes 4-tile cute cartoon bee (wings+antennae, striped body+eyes, stinger+legs)
-; Input: temp2=X, temp3=Y, A=pattern (0: Yellow-Black, 1: Black-Yellow), Y=OAM offset
-WriteBeeToOAM:
-  clc
-  adc #$00       ; Palette 0 = Yellow-Black, Palette 1 = Black-Yellow
+DrawBeeOAM:
   sta temp1
+  lda anim_tick
+  and #$04
+  lsr a
+  lsr a
+  sta val_lo
 
-  ; Wing / Antennae top-left (Y-8, X)
   lda temp3
   sec
   sbc #$08
+  clc
+  adc val_lo
   sta oam_buf, y
-  lda #$01       ; Wing/Antennae tile
+  lda #$01
   sta oam_buf+1, y
   lda temp1
   sta oam_buf+2, y
@@ -933,10 +963,11 @@ WriteBeeToOAM:
   iny
   iny
 
-  ; Wing top-right (Y-8, X+8)
   lda temp3
   sec
   sbc #$08
+  clc
+  adc val_lo
   sta oam_buf, y
   lda #$02
   sta oam_buf+1, y
@@ -951,10 +982,9 @@ WriteBeeToOAM:
   iny
   iny
 
-  ; Body + Eyes + Stripes + Legs (Y, X)
   lda temp3
   sta oam_buf, y
-  lda #$03       ; Body/Face/Stripes/Legs tile
+  lda #$03
   sta oam_buf+1, y
   lda temp1
   sta oam_buf+2, y
@@ -965,12 +995,80 @@ WriteBeeToOAM:
   iny
   iny
 
-  ; Stinger + Rear tail (Y, X+8)
   lda temp3
   sta oam_buf, y
-  lda #$04       ; Stinger/Tail tile
+  lda #$04
   sta oam_buf+1, y
   lda temp1
+  sta oam_buf+2, y
+  lda temp2
+  clc
+  adc #$08
+  sta oam_buf+3, y
+  iny
+  iny
+  iny
+  iny
+  rts
+
+DrawRealisticFlyOAM:
+  lda anim_tick
+  and #$02
+  lsr a
+  sta val_lo
+
+  lda temp3
+  sec
+  sbc #$08
+  sta oam_buf, y
+  lda #$0A
+  sta oam_buf+1, y
+  lda #$03
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda temp3
+  sec
+  sbc #$08
+  clc
+  adc val_lo
+  sta oam_buf, y
+  lda #$0B
+  sta oam_buf+1, y
+  lda #$03
+  sta oam_buf+2, y
+  lda temp2
+  clc
+  adc #$08
+  sta oam_buf+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda temp3
+  sta oam_buf, y
+  lda #$0C
+  sta oam_buf+1, y
+  lda #$03
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda temp3
+  sta oam_buf, y
+  lda #$0D
+  sta oam_buf+1, y
+  lda #$03
   sta oam_buf+2, y
   lda temp2
   clc
@@ -985,18 +1083,15 @@ WriteBeeToOAM:
 HideAllSprites:
   ldx #$00
   lda #$FE
-@hloop:
+@l:
   sta oam_buf, x
   inx
   inx
   inx
   inx
-  bne @hloop
+  bne @l
   rts
 
-; ----------------------------------------------------------------------------
-; PPU SCREENS & PALETTES
-; ----------------------------------------------------------------------------
 LoadPalettes:
   lda $2002
   lda #$3F
@@ -1004,17 +1099,16 @@ LoadPalettes:
   lda #$00
   sta $2006
   ldx #$00
-@ploop:
+@l:
   lda PaletteTable, x
   sta $2007
   inx
   cpx #32
-  bne @ploop
+  bne @l
   rts
 
 DrawBootScreen:
   jsr ClearNametable
-  ; Row 4: ORIGINAL COPY
   ldx #4
   ldy #9
   jsr SetPPUAddr
@@ -1023,10 +1117,9 @@ DrawBootScreen:
   lda STR_ORIGINAL_COPY, x
   sta $2007
   inx
-  cpx #13
+  cpx #37
   bne @b1
 
-  ; Row 7: KGAMER GAMES
   ldx #7
   ldy #10
   jsr SetPPUAddr
@@ -1035,10 +1128,13 @@ DrawBootScreen:
   lda STR_KGAMER, x
   sta $2007
   inx
-  cpx #12
+  cpx #37
   bne @b2
 
-  ; Row 10: Patcher Name Slot
+  ; When IS_ORIGINAL_COPY == 1, patcher and user slots are hidden
+  lda IS_ORIGINAL_COPY
+  bne @skip_patch_boot
+
   ldx #10
   ldy #10
   jsr SetPPUAddr
@@ -1047,23 +1143,11 @@ DrawBootScreen:
   lda PATCH_AUTHOR_SLOT, x
   sta $2007
   inx
-  cpx #12
+  cpx #36
   bne @b3
 
-  ; Row 12: User License Slot
-  ldx #12
-  ldy #10
-  jsr SetPPUAddr
-  ldx #$00
-@b4:
-  lda PATCH_USER_SLOT, x
-  sta $2007
-  inx
-  cpx #12
-  bne @b4
-
-  ; Row 15: Version 1.0LCE-NES
-  ldx #15
+@skip_patch_boot:
+  ldx #13
   ldy #9
   jsr SetPPUAddr
   ldx #$00
@@ -1071,13 +1155,23 @@ DrawBootScreen:
   lda STR_VER_NES, x
   sta $2007
   inx
-  cpx #14
+  cpx #37
   bne @b5
+
+  ldx #18
+  ldy #10
+  jsr SetPPUAddr
+  ldx #$00
+@b6:
+  lda StrPressStart, x
+  sta $2007
+  inx
+  cpx #37
+  bne @b6
   rts
 
 DrawMainMenu:
   jsr ClearNametable
-  ; Top corner: KGAMER GAMES
   ldx #1
   ldy #2
   jsr SetPPUAddr
@@ -1086,22 +1180,31 @@ DrawMainMenu:
   lda STR_KGAMER, x
   sta $2007
   inx
-  cpx #12
+  cpx #37
   bne @m0
 
-  ; Title
   ldx #4
-  ldy #2
+  ldy #7
   jsr SetPPUAddr
   ldx #$00
 @m1:
-  lda STR_TITLE, x
+  lda STR_TITLE_1, x
   sta $2007
   inx
-  cpx #41
+  cpx #37
   bne @m1
 
-  ; High score & All-time score labels
+  ldx #5
+  ldy #5
+  jsr SetPPUAddr
+  ldx #$00
+@m1b:
+  lda STR_TITLE_2, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m1b
+
   ldx #8
   ldy #4
   jsr SetPPUAddr
@@ -1110,8 +1213,13 @@ DrawMainMenu:
   lda LblHighScore, x
   sta $2007
   inx
-  cpx #10
+  cpx #37
   bne @m2
+  lda high_score_lo
+  sta val_lo
+  lda high_score_hi
+  sta val_hi
+  jsr PrintDec16
 
   ldx #10
   ldy #4
@@ -1121,56 +1229,62 @@ DrawMainMenu:
   lda LblAllTime, x
   sta $2007
   inx
-  cpx #17
+  cpx #37
   bne @m3
+  lda alltime_lo
+  sta val_lo
+  lda alltime_hi
+  sta val_hi
+  jsr PrintDec16
 
-  ; Mode & BeeRace pattern header
   ldx #13
   ldy #4
   jsr SetPPUAddr
   lda game_mode
-  beq @m_norm
+  beq @mn
   ldx #$00
 @mr:
   lda LblModeRace, x
   sta $2007
   inx
-  cpx #16
+  cpx #37
   bne @mr
-  jmp @m_pat
-@m_norm:
-  ldx #$00
+  jmp @mp
 @mn:
+  ldx #$00
+@mn2:
   lda LblModeNorm, x
   sta $2007
   inx
-  cpx #16
-  bne @mn
+  cpx #37
+  bne @mn2
 
-@m_pat:
+@mp:
   ldx #15
   ldy #4
   jsr SetPPUAddr
   lda bee1_pattern
-  beq @pat_yb
+  beq @pyb
   ldx #$00
 @pby:
-  lda STR_DESEN_BY, x
+  lda STR_PATTERN_BY, x
   sta $2007
   inx
-  cpx #18
+  cpx #37
   bne @pby
-  jmp @m_lic
-@pat_yb:
-  ldx #$00
+  jmp @mlic
 @pyb:
-  lda STR_DESEN_YB, x
+  ldx #$00
+@pyb2:
+  lda STR_PATTERN_YB, x
   sta $2007
   inx
-  cpx #18
-  bne @pyb
+  cpx #37
+  bne @pyb2
 
-@m_lic:
+@mlic:
+  lda IS_ORIGINAL_COPY
+  bne @skip_menu_user
   ldx #18
   ldy #4
   jsr SetPPUAddr
@@ -1179,73 +1293,263 @@ DrawMainMenu:
   lda PATCH_USER_SLOT, x
   sta $2007
   inx
-  cpx #12
+  cpx #36
   bne @ml
+
+@skip_menu_user:
+  ldx #21
+  ldy #4
+  jsr SetPPUAddr
+  ldx #$00
+@mh:
+  lda StrMenuHelp, x
+  sta $2007
+  inx
+  cpx #37
+  bne @mh
   rts
 
-DrawHudScreen:
+DrawHudBase:
   jsr ClearNametable
   ldx #1
   ldy #2
   jsr SetPPUAddr
   ldx #$00
 @h1:
-  lda HudHeader, x
+  lda HudLine1, x
   sta $2007
   inx
-  cpx #28
+  cpx #37
   bne @h1
 
   lda game_mode
-  beq @hh_done
+  beq @done
   ldx #2
   ldy #2
   jsr SetPPUAddr
   ldx #$00
 @h2:
-  lda STR_DESEN_YB, x
+  lda STR_PATTERN_YB, x
   sta $2007
   inx
-  cpx #18
+  cpx #37
   bne @h2
-@hh_done:
+@done:
+  rts
+
+UpdateLiveHud:
+  ldx #1
+  ldy #7
+  jsr SetPPUAddr
+  lda p1_score_lo
+  sta val_lo
+  lda p1_score_hi
+  sta val_hi
+  jsr PrintDec16
+
+  ldx #1
+  ldy #19
+  jsr SetPPUAddr
+  lda bee1_lives
+  clc
+  adc #'0'
+  sta $2007
+
+  ldx #1
+  ldy #29
+  jsr SetPPUAddr
+  jsr CalcSeconds
+  sta val_lo
+  lda #$00
+  sta val_hi
+  jsr PrintDec2
+
+  lda game_mode
+  beq @end_hud
+  ldx #2
+  ldy #20
+  jsr SetPPUAddr
+  lda #'P'
+  sta $2007
+  lda #'2'
+  sta $2007
+  lda #':'
+  sta $2007
+  lda bee2_lives
+  clc
+  adc #'0'
+  sta $2007
+  lda #' '
+  sta $2007
+  lda p2_score_lo
+  sta val_lo
+  lda p2_score_hi
+  sta val_hi
+  jsr PrintDec16
+@end_hud:
+  rts
+
+CalcSeconds:
+  lda timer_ticks
+  sta temp1
+  lda timer_ticks+1
+  sta temp2
+  ldx #$00
+@sub60:
+  lda temp1
+  sec
+  sbc #60
+  sta temp3
+  lda temp2
+  sbc #$00
+  bcc @done_s
+  sta temp2
+  lda temp3
+  sta temp1
+  inx
+  jmp @sub60
+@done_s:
+  txa
+  rts
+
+PrintDec16:
+  ldx #$04
+@clr_d:
+  lda #'0'
+  sta dec_buf, x
+  dex
+  bpl @clr_d
+
+@d10000:
+  lda val_lo
+  sec
+  sbc #<10000
+  sta temp1
+  lda val_hi
+  sbc #>10000
+  bcc @d1000
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf
+  jmp @d10000
+
+@d1000:
+  lda val_lo
+  sec
+  sbc #<1000
+  sta temp1
+  lda val_hi
+  sbc #>1000
+  bcc @d100
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf+1
+  jmp @d1000
+
+@d100:
+  lda val_lo
+  sec
+  sbc #100
+  sta temp1
+  lda val_hi
+  sbc #$00
+  bcc @d10
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf+2
+  jmp @d100
+
+@d10:
+  lda val_lo
+  sec
+  sbc #10
+  bcc @d1
+  sta val_lo
+  inc dec_buf+3
+  jmp @d10
+@d1:
+  lda val_lo
+  clc
+  adc #'0'
+  sta dec_buf+4
+
+  ldx #$00
+@out_d:
+  lda dec_buf, x
+  sta $2007
+  inx
+  cpx #$05
+  bne @out_d
+  rts
+
+PrintDec2:
+  ldx #'0'
+@t10:
+  lda val_lo
+  cmp #10
+  bcc @t1
+  sec
+  sbc #10
+  sta val_lo
+  inx
+  jmp @t10
+@t1:
+  stx $2007
+  lda val_lo
+  clc
+  adc #'0'
+  sta $2007
   rts
 
 DrawPauseOverlay:
   ldx #12
-  ldy #10
+  ldy #6
   jsr SetPPUAddr
+  lda pause_sel
+  bne @p_menu
   ldx #$00
-@po1:
-  lda PauseBoxText, x
+@p1:
+  lda PauseOptResume, x
   sta $2007
   inx
-  cpx #28
-  bne @po1
+  cpx #37
+  bne @p1
+  rts
+@p_menu:
+  ldx #$00
+@p2:
+  lda PauseOptMenu, x
+  sta $2007
+  inx
+  cpx #37
+  bne @p2
   rts
 
 ClearPauseOverlay:
   ldx #12
-  ldy #10
+  ldy #6
   jsr SetPPUAddr
-  ldx #28
-  lda #$00
-@po2:
+  ldx #37
+  lda #' '
+@cp:
   sta $2007
   dex
-  bne @po2
+  bne @cp
   rts
 
-DrawGameOverScreen:
+DrawGameOver:
   ldx #14
-  ldy #10
+  ldy #7
   jsr SetPPUAddr
   ldx #$00
 @go:
   lda GameOverText, x
   sta $2007
   inx
-  cpx #18
+  cpx #37
   bne @go
   rts
 
@@ -1257,7 +1561,7 @@ ClearNametable:
   sta $2006
   ldx #$00
   ldy #$04
-  lda #$00
+  lda #' '
 @cn:
   sta $2007
   inx
@@ -1266,7 +1570,6 @@ ClearNametable:
   bne @cn
   rts
 
-; Input: X = row (0..29), Y = col (0..31)
 SetPPUAddr:
   lda $2002
   txa
@@ -1289,9 +1592,6 @@ SetPPUAddr:
   sta $2006
   rts
 
-; ----------------------------------------------------------------------------
-; CONTROLLER & RNG
-; ----------------------------------------------------------------------------
 ReadControllers:
   lda pad1
   sta pad1_prev
@@ -1304,7 +1604,7 @@ ReadControllers:
   sta $4016
 
   ldx #$08
-@r1:
+@r:
   lda $4016
   lsr a
   rol pad1
@@ -1312,7 +1612,7 @@ ReadControllers:
   lsr a
   rol pad2
   dex
-  bne @r1
+  bne @r
 
   lda pad1_prev
   eor #$FF
@@ -1336,83 +1636,147 @@ NextRNG:
   sta rng_seed
   rts
 
-; ----------------------------------------------------------------------------
-; TABLES & TEXT
-; ----------------------------------------------------------------------------
-ItemPointsLo:
+ItemPointsTable:
   .byte 15, 25, 50, 75, 100
 
 PaletteTable:
-  ; Background palettes
-  .byte $0F, $28, $16, $30,  $0F, $1A, $2A, $30,  $0F, $27, $38, $30,  $0F, $11, $21, $30
-  ; Sprite palettes (0=Yellow-Black bee, 1=Black-Yellow bee, 2=Loot, 3=Housefly)
-  .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $00, $10, $30
+  .byte $0F, $30, $28, $16,  $0F, $2A, $1A, $30,  $0F, $27, $38, $30,  $0F, $11, $21, $30
+  .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $0F, $16, $20
 
 LblHighScore:
-  .byte "HIGH SCORE"
+  .byte "HIGH SCORE: - BEST RUN SCORE RECORD"
 LblAllTime:
-  .byte "ALL-TIME SUM:    "
+  .byte "ALL-TIME SUM: - CUMULATIVE POINTS  "
 LblModeNorm:
-  .byte "MODE: NORMAL 15S"
+  .byte "MODE: NORMAL 15.0S - SINGLE PLAYER "
 LblModeRace:
-  .byte "MODE: BEE RACE  "
-HudHeader:
-  .byte "BEE GOLD  LIVES:3  TIME:OK  "
-PauseBoxText:
-  .byte "PAUSE [SEL] ANA MENU/DEVAM  "
+  .byte "MODE: BEE RACE 17.5S - 2P RANDOM   "
+HudLine1:
+  .byte "SCR:00000 LIF:3 TIM:15S - LIVE HUD   "
+PauseOptResume:
+  .byte "[RESUME]   MAIN MENU - PAUSE OPTION"
+PauseOptMenu:
+  .byte " RESUME   [MAIN MENU] - PAUSE OPTION"
 GameOverText:
-  .byte "OYUN BITTI - START"
+  .byte "GAME OVER - PRESS START FOR MENU     "
+StrPressStart:
+  .byte "PRESS START - OPEN MAIN MENU SCREEN  "
+StrMenuHelp:
+  .byte "SEL:MODE A:STRIPE START:PLAY         "
 
-; ----------------------------------------------------------------------------
-; VECTORS
-; ----------------------------------------------------------------------------
 .segment "VECTORS"
   .word NMI
   .word RESET
   .word 0
 
-; ----------------------------------------------------------------------------
-; CHR-ROM PIXEL ART TILES (Drawn directly in code - 8KB)
-; ----------------------------------------------------------------------------
 .segment "CHARS"
-  ; Tile $00: Blank
   .res 16
-
-  ; Tile $01: Cute Bee Wing & Antennae (Left)
+  ; $01-$04 Cartoon bee tiles
   .byte %00010000, %00100000, %01001100, %00010010, %00010010, %00001100, %00000000, %00000000
   .byte %00010000, %00100000, %01001100, %00011110, %00011110, %00001100, %00000000, %00000000
-
-  ; Tile $02: Cute Bee Wing & Antennae (Right)
   .byte %00001000, %00000100, %00110010, %01001000, %01001000, %00110000, %00000000, %00000000
   .byte %00001000, %00000100, %00110010, %01111000, %01111000, %00110000, %00000000, %00000000
-
-  ; Tile $03: Cute Cartoon Bee Body, Big Eyes, Stripes & Little Legs
   .byte %00111100, %01100110, %01111110, %01011010, %01111110, %00111100, %00100100, %01000010
   .byte %00111100, %01100110, %01000010, %01111110, %01000010, %00111100, %00100100, %01000010
-
-  ; Tile $04: Cute Bee Rear & Stinger
   .byte %01110000, %01111000, %01111100, %01111000, %01110000, %00000000, %00000000, %00000000
   .byte %01010000, %01111000, %01011100, %01111000, %01010000, %00000000, %00000000, %00000000
 
-  ; Tiles $10-$14: Bronze, Silver, Gold, Ingot, Diamond
+  ; $05-$09 Loot tiles
   .byte %00111100, %01111110, %01100110, %01100110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00111100, %01111110, %01110110, %01100110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00111100, %01111110, %01111010, %01110010, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00000000, %01111110, %11111111, %11111111, %01111110, %00000000, %00000000, %00000000
   .byte %00000000, %01111110, %11000011, %11111111, %01111110, %00000000, %00000000, %00000000
-
   .byte %00011000, %00111100, %01111110, %11111111, %01111110, %00111100, %00011000, %00000000
   .byte %00011000, %00111100, %01100110, %11000011, %01100110, %00111100, %00011000, %00000000
 
-  ; Tile $15: Housefly pixel-art (wings + compound eyes + thorax + legs)
-  .byte %01100110, %10011001, %00111100, %01111110, %00111100, %01011010, %10011001, %00000000
-  .byte %01100110, %10011001, %00111100, %01111110, %00111100, %01111110, %00100100, %00000000
+  ; $0A-$0D Realistic 16x16 housefly tiles
+  .byte %00000000, %00010000, %00111100, %01111110, %01111110, %00111111, %00001111, %00010011
+  .byte %00000000, %00000000, %00111100, %01101110, %01101110, %00111100, %00000000, %00000000
+  .byte %00000000, %01111100, %10010010, %10101001, %11010101, %11111110, %01111100, %00000000
+  .byte %00000000, %01111100, %11111110, %11111111, %11111111, %11111110, %01111100, %00000000
+  .byte %00111111, %01111111, %10111111, %00101011, %01001000, %10010000, %00100000, %00000000
+  .byte %00011111, %00101011, %00111111, %00000011, %00000000, %00000000, %00000000, %00000000
+  .byte %11111100, %11111110, %11111111, %11111110, %01111100, %00101000, %00010100, %00000010
+  .byte %11011000, %11111110, %11011011, %11111110, %01111100, %00000000, %00000000, %00000000
 
-  ; Fill remaining CHR bank to 8192 bytes ($2000)
-  .res $2000 - ($16 * 16)
+  .res ($20 - $0E) * 16
+
+  .macro GLYPH r0,r1,r2,r3,r4,r5,r6,r7
+    .byte r0,r1,r2,r3,r4,r5,r6,r7
+    .byte 0,0,0,0,0,0,0,0
+  .endmacro
+
+  GLYPH $00,$00,$00,$00,$00,$00,$00,$00
+  GLYPH $18,$18,$18,$18,$18,$00,$18,$00
+  GLYPH $66,$66,$24,$00,$00,$00,$00,$00
+  GLYPH $24,$7E,$24,$24,$7E,$24,$00,$00
+  GLYPH $18,$3E,$58,$3C,$1A,$7C,$18,$00
+  GLYPH $62,$64,$08,$10,$26,$46,$00,$00
+  GLYPH $30,$48,$30,$52,$4C,$36,$00,$00
+  GLYPH $18,$18,$10,$00,$00,$00,$00,$00
+  GLYPH $0C,$18,$30,$30,$30,$18,$0C,$00
+  GLYPH $30,$18,$0C,$0C,$0C,$18,$30,$00
+  GLYPH $00,$24,$18,$7E,$18,$24,$00,$00
+  GLYPH $00,$18,$18,$7E,$18,$18,$00,$00
+  GLYPH $00,$00,$00,$00,$18,$18,$30,$00
+  GLYPH $00,$00,$00,$7E,$00,$00,$00,$00
+  GLYPH $00,$00,$00,$00,$00,$18,$18,$00
+  GLYPH $02,$04,$08,$10,$20,$40,$00,$00
+
+  GLYPH $3C,$66,$6E,$76,$66,$3C,$00,$00
+  GLYPH $18,$38,$18,$18,$18,$7E,$00,$00
+  GLYPH $3C,$66,$0C,$18,$30,$7E,$00,$00
+  GLYPH $3C,$66,$1C,$06,$66,$3C,$00,$00
+  GLYPH $0C,$1C,$3C,$6C,$7E,$0C,$00,$00
+  GLYPH $7E,$60,$7C,$06,$66,$3C,$00,$00
+  GLYPH $3C,$60,$7C,$66,$66,$3C,$00,$00
+  GLYPH $7E,$06,$0C,$18,$30,$30,$00,$00
+  GLYPH $3C,$66,$3C,$66,$66,$3C,$00,$00
+  GLYPH $3C,$66,$3E,$06,$0C,$38,$00,$00
+
+  GLYPH $00,$18,$18,$00,$18,$18,$00,$00
+  GLYPH $00,$18,$18,$00,$18,$18,$30,$00
+  GLYPH $06,$0C,$18,$30,$18,$0C,$06,$00
+  GLYPH $00,$00,$7E,$00,$7E,$00,$00,$00
+  GLYPH $60,$30,$18,$0C,$18,$30,$60,$00
+  GLYPH $3C,$66,$0C,$18,$00,$18,$00,$00
+  GLYPH $3C,$66,$6E,$6A,$6E,$60,$3C,$00
+
+  GLYPH $18,$3C,$66,$7E,$66,$66,$00,$00
+  GLYPH $7C,$66,$7C,$66,$66,$7C,$00,$00
+  GLYPH $3C,$66,$60,$60,$66,$3C,$00,$00
+  GLYPH $78,$6C,$66,$66,$6C,$78,$00,$00
+  GLYPH $7E,$60,$7C,$60,$60,$7E,$00,$00
+  GLYPH $7E,$60,$7C,$60,$60,$60,$00,$00
+  GLYPH $3C,$66,$60,$6E,$66,$3E,$00,$00
+  GLYPH $66,$66,$7E,$66,$66,$66,$00,$00
+  GLYPH $7E,$18,$18,$18,$18,$7E,$00,$00
+  GLYPH $1E,$06,$06,$66,$66,$3C,$00,$00
+  GLYPH $66,$6C,$78,$6C,$66,$66,$00,$00
+  GLYPH $60,$60,$60,$60,$60,$7E,$00,$00
+  GLYPH $63,$77,$7F,$6B,$63,$63,$00,$00
+  GLYPH $66,$76,$7E,$6E,$66,$66,$00,$00
+  GLYPH $3C,$66,$66,$66,$66,$3C,$00,$00
+  GLYPH $7C,$66,$7C,$60,$60,$60,$00,$00
+  GLYPH $3C,$66,$66,$6E,$3C,$0E,$00,$00
+  GLYPH $7C,$66,$7C,$6C,$66,$66,$00,$00
+  GLYPH $3C,$60,$3C,$06,$66,$3C,$00,$00
+  GLYPH $7E,$18,$18,$18,$18,$18,$00,$00
+  GLYPH $66,$66,$66,$66,$66,$3C,$00,$00
+  GLYPH $66,$66,$66,$3C,$3C,$18,$00,$00
+  GLYPH $63,$63,$6B,$7F,$77,$63,$00,$00
+  GLYPH $66,$3C,$18,$3C,$66,$66,$00,$00
+  GLYPH $66,$66,$3C,$18,$18,$18,$00,$00
+  GLYPH $7E,$0C,$18,$30,$60,$7E,$00,$00
+
+  GLYPH $3C,$30,$30,$30,$30,$3C,$00,$00
+  GLYPH $40,$20,$10,$08,$04,$02,$00,$00
+  GLYPH $3C,$0C,$0C,$0C,$0C,$3C,$00,$00
+  GLYPH $18,$3C,$66,$00,$00,$00,$00,$00
+  GLYPH $00,$00,$00,$00,$00,$00,$7E,$00
+
+  .res $2000 - ($60 * 16)
