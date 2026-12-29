@@ -83,25 +83,26 @@ oam_buf:         .res 256
 IS_ORIGINAL_COPY:
   .byte $01
 
+; All screen strings are <= 28 chars so starting column <= 4 never wraps past 32 cols
 PATCH_AUTHOR_SLOT:
-  .byte "PATCHER SLOT - ROM PATCH AUTHOR INFO"
+  .byte "PATCHER SLOT: PATCH AUTHOR  "
 PATCH_USER_SLOT:
-  .byte "USER SLOT - PATCHED PLAYER INFO     "
+  .byte "USER SLOT: PATCHED USER     "
 
 STR_ORIGINAL_COPY:
-  .byte "ORIGINAL COPY - UNMODIFIED RETAIL ROM"
+  .byte "ORIGINAL COPY - RETAIL ROM  "
 STR_KGAMER:
-  .byte "KGAMER GAMES - STUDIO BRAND HEADER   "
+  .byte "KGAMER GAMES - PUBLISHER    "
 STR_TITLE_1:
-  .byte "BEE GOLD COLLECTOR - MAIN GAME TITLE "
+  .byte "BEE GOLD COLLECTOR          "
 STR_TITLE_2:
-  .byte "LEGACY CONSOLE EDITION - SUBTITLE    "
+  .byte "LEGACY CONSOLE EDITION      "
 STR_VER_NES:
-  .byte "VER 1.0LCE-NES - NES BUILD VERSION   "
+  .byte "VER 1.0LCE-NES              "
 STR_PATTERN_YB:
-  .byte "PATTERN: YELLOW-BLACK - BEE STRIPE 1"
+  .byte "PATTERN: YELLOW-BLACK       "
 STR_PATTERN_BY:
-  .byte "PATTERN: BLACK-YELLOW - BEE STRIPE 2"
+  .byte "PATTERN: BLACK-YELLOW       "
 
 RESET:
   sei
@@ -1202,62 +1203,62 @@ LoadPalettes:
 DrawBootScreen:
   jsr ClearNametable
   ldx #4
-  ldy #9
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @b1:
   lda STR_ORIGINAL_COPY, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b1
 
   ldx #7
-  ldy #10
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @b2:
   lda STR_KGAMER, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b2
 
   lda IS_ORIGINAL_COPY
   bne @skip_patch_boot
 
   ldx #10
-  ldy #10
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @b3:
   lda PATCH_AUTHOR_SLOT, x
   sta $2007
   inx
-  cpx #36
+  cpx #28
   bne @b3
 
 @skip_patch_boot:
   ldx #13
-  ldy #9
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @b5:
   lda STR_VER_NES, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b5
 
   ldx #18
-  ldy #10
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @b6:
   lda StrPressStart, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @b6
   rts
 
@@ -1271,40 +1272,40 @@ DrawMainMenu:
   lda STR_KGAMER, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m0
 
   ldx #4
-  ldy #7
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @m1:
   lda STR_TITLE_1, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m1
 
   ldx #5
-  ldy #5
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @m1b:
   lda STR_TITLE_2, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @m1b
 
   ldx #8
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @m2:
   lda LblHighScore, x
   sta $2007
   inx
-  cpx #37
+  cpx #13
   bne @m2
   lda high_score_lo
   sta val_lo
@@ -1313,14 +1314,14 @@ DrawMainMenu:
   jsr PrintDec16
 
   ldx #10
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @m3:
   lda LblAllTime, x
   sta $2007
   inx
-  cpx #37
+  cpx #15
   bne @m3
   lda alltime_lo
   sta val_lo
@@ -1329,7 +1330,7 @@ DrawMainMenu:
   jsr PrintDec16
 
   ldx #13
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   lda game_mode
   beq @mn
@@ -1338,7 +1339,7 @@ DrawMainMenu:
   lda LblModeRace, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mr
   jmp @mp
 @mn:
@@ -1347,12 +1348,12 @@ DrawMainMenu:
   lda LblModeNorm, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mn2
 
 @mp:
   ldx #15
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   lda bee1_pattern
   beq @pyb
@@ -1361,7 +1362,7 @@ DrawMainMenu:
   lda STR_PATTERN_BY, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @pby
   jmp @mlic
 @pyb:
@@ -1370,67 +1371,67 @@ DrawMainMenu:
   lda STR_PATTERN_YB, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @pyb2
 
 @mlic:
   lda IS_ORIGINAL_COPY
   bne @skip_menu_user
   ldx #18
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @ml:
   lda PATCH_USER_SLOT, x
   sta $2007
   inx
-  cpx #36
+  cpx #28
   bne @ml
 
 @skip_menu_user:
   ldx #21
-  ldy #4
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @mh:
   lda StrMenuHelp, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @mh
   rts
 
 DrawHudBase:
   jsr ClearNametable
   ldx #1
-  ldy #2
+  ldy #1
   jsr SetPPUAddr
   ldx #$00
 @h1:
   lda HudLine1, x
   sta $2007
   inx
-  cpx #37
+  cpx #29
   bne @h1
 
   lda game_mode
   beq @done
   ldx #2
-  ldy #2
+  ldy #1
   jsr SetPPUAddr
   ldx #$00
 @h2:
   lda STR_PATTERN_YB, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @h2
 @done:
   rts
 
 UpdateLiveHud:
   ldx #1
-  ldy #7
+  ldy #5
   jsr SetPPUAddr
   lda p1_score_lo
   sta val_lo
@@ -1439,7 +1440,7 @@ UpdateLiveHud:
   jsr PrintDec16
 
   ldx #1
-  ldy #19
+  ldy #15
   jsr SetPPUAddr
   lda bee1_lives
   clc
@@ -1447,7 +1448,7 @@ UpdateLiveHud:
   sta $2007
 
   ldx #1
-  ldy #29
+  ldy #21
   jsr SetPPUAddr
   jsr CalcSeconds
   sta val_lo
@@ -1458,7 +1459,7 @@ UpdateLiveHud:
   lda game_mode
   beq @end_hud
   ldx #2
-  ldy #20
+  ldy #15
   jsr SetPPUAddr
   lda #'P'
   sta $2007
@@ -1597,7 +1598,7 @@ PrintDec2:
 
 DrawPauseOverlay:
   ldx #12
-  ldy #6
+  ldy #2
   jsr SetPPUAddr
   lda pause_sel
   bne @p_menu
@@ -1606,7 +1607,7 @@ DrawPauseOverlay:
   lda PauseOptResume, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @p1
   rts
 @p_menu:
@@ -1615,15 +1616,15 @@ DrawPauseOverlay:
   lda PauseOptMenu, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @p2
   rts
 
 ClearPauseOverlay:
   ldx #12
-  ldy #6
+  ldy #2
   jsr SetPPUAddr
-  ldx #37
+  ldx #28
   lda #' '
 @cp:
   sta $2007
@@ -1633,14 +1634,14 @@ ClearPauseOverlay:
 
 DrawGameOver:
   ldx #14
-  ldy #7
+  ldy #2
   jsr SetPPUAddr
   ldx #$00
 @go:
   lda GameOverText, x
   sta $2007
   inx
-  cpx #37
+  cpx #28
   bne @go
   rts
 
@@ -1735,25 +1736,25 @@ PaletteTable:
   .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $0F, $16, $20
 
 LblHighScore:
-  .byte "HIGH SCORE: - BEST RUN SCORE RECORD"
+  .byte "HIGH SCORE:  "
 LblAllTime:
-  .byte "ALL-TIME SUM: - CUMULATIVE POINTS  "
+  .byte "ALL-TIME SUM:  "
 LblModeNorm:
-  .byte "MODE: NORMAL 15.0S - SINGLE PLAYER "
+  .byte "MODE: NORMAL 15.0S - SOLO   "
 LblModeRace:
-  .byte "MODE: BEE RACE 17.5S - 2P RANDOM   "
+  .byte "MODE: BEE RACE 17.5S - 2P   "
 HudLine1:
-  .byte "SCR:00000 LIF:3 TIM:15S - LIVE HUD   "
+  .byte "SCR:00000 L:3 T:15S          "
 PauseOptResume:
-  .byte "[RESUME]   MAIN MENU - PAUSE OPTION"
+  .byte "[RESUME]  MAIN MENU         "
 PauseOptMenu:
-  .byte " RESUME   [MAIN MENU] - PAUSE OPTION"
+  .byte " RESUME  [MAIN MENU]        "
 GameOverText:
-  .byte "GAME OVER - PRESS START FOR MENU     "
+  .byte "GAME OVER - START FOR MENU  "
 StrPressStart:
-  .byte "PRESS START - OPEN MAIN MENU SCREEN  "
+  .byte "PRESS START - OPEN MENU     "
 StrMenuHelp:
-  .byte "SEL:MODE A:STRIPE START:PLAY         "
+  .byte "SEL:MODE A:STRP START:PLAY  "
 
 .segment "VECTORS"
   .word NMI
