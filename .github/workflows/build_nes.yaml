@@ -1,0 +1,34 @@
+name: Build NES ROM
+
+on:
+  push:
+    paths:
+      - 'OS/CONSOLES/NES/**'
+      - '.github/workflows/build-nes.yml'
+  workflow_dispatch:
+
+jobs:
+  build-nes:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install cc65 (ca65 / ld65)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cc65
+
+      - name: Compile NES ROM
+        working-directory: OS/CONSOLES/NES
+        run: |
+          ca65 main.asm -o main.o
+          ld65 main.o -C nrom.cfg -o BeeGold_1.0LCE-NES.nes
+          rm -f main.o
+
+      - name: Upload NES ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeeGold-NES-ROM
+          path: OS/CONSOLES/NES/BeeGold_1.0LCE-NES.nes
