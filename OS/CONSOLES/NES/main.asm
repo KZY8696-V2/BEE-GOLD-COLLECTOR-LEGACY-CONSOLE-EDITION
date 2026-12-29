@@ -18,6 +18,8 @@
 game_state:      .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
 game_mode:       .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
 pause_sel:       .res 1  ; 0=Resume, 1=Main Menu
+nmi_ready:       .res 1
+ppu_draw_req:    .res 1  ; 1=Boot, 2=Menu, 3=HudBase, 4=GameOver, 5=Pause, 6=ClearPause
 
 pad1:            .res 1
 pad1_prev:       .res 1
@@ -81,7 +83,6 @@ oam_buf:         .res 256
 IS_ORIGINAL_COPY:
   .byte $01
 
-; Screen text constants explaining what each display field represents
 PATCH_AUTHOR_SLOT:
   .byte "PATCHER SLOT - ROM PATCH AUTHOR INFO"
 PATCH_USER_SLOT:
@@ -144,15 +145,78 @@ RESET:
   lda #$01
   sta bee2_pattern
 
+  jsr PpuRenderOff
   jsr LoadPalettes
   jsr DrawBootScreen
+  jsr PpuRenderOn
 
   lda #%10001000
   sta $2000
-  lda #%00011110
-  sta $2001
 
 MainLoop:
+  lda nmi_ready
+  beq MainLoop
+  lda #$00
+  sta nmi_ready
+
+  lda ppu_draw_req
+  beq @loop_done
+  sta temp1
+  lda #$00
+  sta ppu_draw_req
+
+  lda temp1
+  cmp #$01
+  beq @do_boot
+  cmp #$02
+  beq @do_menu
+  cmp #$03
+  beq @do_hud
+  cmp #$04
+  beq @do_go
+  cmp #$05
+  beq @do_pause
+  cmp #$06
+  beq @do_clrp
+  jmp @loop_done
+
+@do_boot:
+  jsr PpuRenderOff
+  jsr DrawBootScreen
+  jsr PpuRenderOn
+  jmp @loop_done
+
+@do_menu:
+  jsr PpuRenderOff
+  jsr DrawMainMenu
+  jsr PpuRenderOn
+  jmp @loop_done
+
+@do_hud:
+  jsr PpuRenderOff
+  jsr DrawHudBase
+  jsr UpdateLiveHud
+  jsr PpuRenderOn
+  jmp @loop_done
+
+@do_go:
+  jsr PpuRenderOff
+  jsr DrawGameOver
+  jsr PpuRenderOn
+  jmp @loop_done
+
+@do_pause:
+  jsr PpuRenderOff
+  jsr DrawPauseOverlay
+  jsr PpuRenderOn
+  jmp @loop_done
+
+@do_clrp:
+  jsr PpuRenderOff
+  jsr ClearPauseOverlay
+  jsr PpuRenderOn
+
+@loop_done:
   jmp MainLoop
 
 NMI:
@@ -183,45 +247,49 @@ NMI:
 
 @st_boot:
   lda pad1_new
-  and #%00010000 ; START enters main menu
+  and #%00010000
   beq @nmi_end
   lda #$01
   sta game_state
-  jsr DrawMainMenu
+  lda #$02
+  sta ppu_draw_req
   jmp @nmi_end
 
 @st_menu:
   lda pad1_new
-  and #%00100000 ; SELECT toggles Normal / BeeRace mode
+  and #%00100000
   beq @chk_pat
   lda game_mode
   eor #$01
   sta game_mode
-  jsr DrawMainMenu
+  lda #$02
+  sta ppu_draw_req
 @chk_pat:
   lda pad1_new
-  and #%10000000 ; A toggles bee stripe pattern
+  and #%10000000
   beq @chk_start
   lda bee1_pattern
   eor #$01
   sta bee1_pattern
-  jsr DrawMainMenu
+  lda #$02
+  sta ppu_draw_req
 @chk_start:
   lda pad1_new
-  and #%00010000 ; START launches gameplay
+  and #%00010000
   beq @nmi_end
   jsr StartNewGame
   jmp @nmi_end
 
 @st_play:
   lda pad1_new
-  and #%00010000 ; START pauses game
+  and #%00010000
   beq @run_play
   lda #$03
   sta game_state
   lda #$00
   sta pause_sel
-  jsr DrawPauseOverlay
+  lda #$05
+  sta ppu_draw_req
   jmp @nmi_end
 
 @run_play:
@@ -242,48 +310,69 @@ NMI:
 
 @st_pause:
   lda pad1_new
-  and #%00100000 ; SELECT switches Resume / Main Menu
+  and #%00100000
   beq @chk_p_ok
   lda pause_sel
   eor #$01
   sta pause_sel
-  jsr DrawPauseOverlay
+  lda #$05
+  sta ppu_draw_req
 @chk_p_ok:
   lda pad1_new
-  and #%00010000 ; START confirms pause choice
+  and #%00010000
   beq @nmi_end
   lda pause_sel
   beq @do_resume
   lda #$01
   sta game_state
   jsr HideAllSprites
-  jsr DrawMainMenu
+  lda #$02
+  sta ppu_draw_req
   jmp @nmi_end
 @do_resume:
   lda #$02
   sta game_state
-  jsr ClearPauseOverlay
+  lda #$06
+  sta ppu_draw_req
   jmp @nmi_end
 
 @st_gameover:
   lda pad1_new
-  and #%00010000 ; START returns to menu
+  and #%00010000
   beq @nmi_end
   lda #$01
   sta game_state
   jsr HideAllSprites
-  jsr DrawMainMenu
+  lda #$02
+  sta ppu_draw_req
 
 @nmi_end:
+  lda $2002
   lda #$00
   sta $2005
   sta $2005
+  lda #$01
+  sta nmi_ready
   pla
   tay
   pla
   tax
   pla
   rti
+
+PpuRenderOff:
+  lda #$00
+  sta $2001
+  rts
+
+PpuRenderOn:
+  lda $2002
+  lda #$00
+  sta $2005
+  sta $2005
+  lda #%00011110
+  sta $2001
+  rts
 
 StartNewGame:
   lda #$02
@@ -311,7 +400,7 @@ StartNewGame:
   lda #$00
   sta bee2_alive
   sta bee2_lives
-  lda #<900        ; 15.0s normal round
+  lda #<900
   sta timer_ticks
   lda #>900
   sta timer_ticks+1
@@ -341,7 +430,7 @@ StartNewGame:
   eor #$01
   sta bee2_pattern
 
-  lda #<1050       ; 17.5s BeeRace round
+  lda #<1050
   sta timer_ticks
   lda #>1050
   sta timer_ticks+1
@@ -363,8 +452,8 @@ StartNewGame:
   dex
   bpl @fl
 
-  jsr DrawHudBase
-  jsr UpdateLiveHud
+  lda #$03
+  sta ppu_draw_req
   rts
 
 SpawnItem:
@@ -387,15 +476,15 @@ SpawnItem:
   sbc #100
   jmp @mod100
 @rolled:
-  cmp #2           ; 2% Diamond (100)
+  cmp #2
   bcc @s_dia
-  cmp #7           ; 5% Ingot (75)
+  cmp #7
   bcc @s_ing
-  cmp #30          ; 23% Gold (50)
+  cmp #30
   bcc @s_gld
-  cmp #60          ; 30% Silver (25)
+  cmp #60
   bcc @s_slv
-  lda #$00         ; 40% Bronze (15)
+  lda #$00
   jmp @s_done
 @s_dia:
   lda #$04
@@ -442,7 +531,8 @@ UpdateTimer:
 @time_expired:
   lda #$04
   sta game_state
-  jsr DrawGameOver
+  lda #$04
+  sta ppu_draw_req
   rts
 
 UpdateBees:
@@ -857,7 +947,8 @@ HitBee1:
 @over:
   lda #$04
   sta game_state
-  jsr DrawGameOver
+  lda #$04
+  sta ppu_draw_req
 @r:
   rts
 
@@ -873,7 +964,8 @@ HitBee2:
 @over:
   lda #$04
   sta game_state
-  jsr DrawGameOver
+  lda #$04
+  sta ppu_draw_req
 @r:
   rts
 
@@ -1131,7 +1223,6 @@ DrawBootScreen:
   cpx #37
   bne @b2
 
-  ; When IS_ORIGINAL_COPY == 1, patcher and user slots are hidden
   lda IS_ORIGINAL_COPY
   bne @skip_patch_boot
 
