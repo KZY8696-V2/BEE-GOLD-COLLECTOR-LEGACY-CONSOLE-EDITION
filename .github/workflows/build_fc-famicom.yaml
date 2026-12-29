@@ -1,0 +1,34 @@
+name: Build Famicom ROM
+
+on:
+  push:
+    paths:
+      - 'OS/CONSOLES/FAMICOM/**'
+      - '.github/workflows/build-famicom.yml'
+  workflow_dispatch:
+
+jobs:
+  build-famicom:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install cc65 (ca65 / ld65)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cc65
+
+      - name: Compile Famicom ROM
+        working-directory: OS/CONSOLES/FAMICOM
+        run: |
+          ca65 main.asm -o main.o
+          ld65 main.o -C nrom.cfg -o BeeGold_1.0-LCE-FC.nes
+          rm -f main.o
+
+      - name: Upload Famicom ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeeGold-Famicom-ROM
+          path: OS/CONSOLES/FAMICOM/BeeGold_1.0-LCE-FC.nes
