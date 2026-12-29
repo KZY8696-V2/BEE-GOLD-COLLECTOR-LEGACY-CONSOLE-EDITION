@@ -1,22 +1,21 @@
 ; ============================================================================
 ; BEE GOLD COLLECTOR LEGACY CONSOLE EDITION - VERSION: 1.0-LCE-FC
-; Target: Family Computer (Famicom - iNES Mapper 0)
-; Assembler: ca65 / ld65
+; Target: Family Computer / Famicom (NROM / Mapper 0)
+; Build:
+;   ca65 bee_gold_famicom.asm -o bee_gold_famicom.o
+;   ld65 bee_gold_famicom.o -C nrom.cfg -o BeeGold_1.0-LCE-FC.nes
 ; ============================================================================
 
 .segment "HEADER"
-  .byte "NES", $1A        ; iNES magic
-  .byte $02              ; 2 x 16KB PRG-ROM
-  .byte $01              ; 1 x 8KB CHR-ROM
-  .byte $00              ; Horizontal mirroring for Famicom classic layout, Mapper 0
+  .byte "NES", $1A
+  .byte $02              ; 32KB PRG-ROM
+  .byte $01              ; 8KB CHR-ROM
+  .byte $00              ; Horizontal mirroring (Famicom), Mapper 0
   .byte $00
   .byte $00, $00, $00, $00, $00, $00, $00
 
-; ----------------------------------------------------------------------------
-; ZEROPAGE VARIABLES ($00-$FF)
-; ----------------------------------------------------------------------------
 .segment "ZEROPAGE"
-fc_state:        .res 1  ; 0=Boot/License, 1=Main Menu, 2=Playing, 3=Paused, 4=GameOver
+fc_state:        .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
 fc_mode:         .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
 fc_pause_sel:    .res 1  ; 0=Resume, 1=Main Menu
 
@@ -29,8 +28,8 @@ fc_pad2_new:     .res 1
 
 fc_rng:          .res 2
 fc_p1_random:    .res 1
-fc_bee1_pat:     .res 1  ; 0=Yellow-Black, 1=Black-Yellow
-fc_bee2_pat:     .res 1  ; 1=Black-Yellow, 0=Yellow-Black
+fc_bee1_pat:     .res 1
+fc_bee2_pat:     .res 1
 
 fc_b1_x:         .res 1
 fc_b1_y:         .res 1
@@ -44,59 +43,63 @@ fc_b2_alive:     .res 1
 fc_b2_lives:     .res 1
 fc_b2_meter:     .res 1
 
-fc_timer:        .res 2  ; 15.0s = 900 ticks, 17.5s = 1050 ticks
+fc_timer:        .res 2
 fc_anim:         .res 1
-fc_drift:        .res 1
 fc_t1:           .res 1
 fc_t2:           .res 1
 fc_t3:           .res 1
 
-fc_score_lo:     .res 1
-fc_score_hi:     .res 1
+fc_p1_score_lo:  .res 1
+fc_p1_score_hi:  .res 1
+fc_p2_score_lo:  .res 1
+fc_p2_score_hi:  .res 1
 fc_high_lo:      .res 1
 fc_high_hi:      .res 1
-fc_alltime_lo:   .res 1  ; Persistent total score across all runs
+fc_alltime_lo:   .res 1
 fc_alltime_hi:   .res 1
+
+fc_dec_buf:      .res 5
+fc_val_lo:       .res 1
+fc_val_hi:       .res 1
 
 fc_item_act:     .res 4
 fc_item_x:       .res 4
 fc_item_y:       .res 4
-fc_item_kind:    .res 4  ; 0=Bronze(15), 1=Silver(25), 2=Gold(50), 3=Ingot(75), 4=Diamond(100)
+fc_item_kind:    .res 4
 
-fc_fly_act:      .res 4
-fc_fly_x:        .res 4
-fc_fly_y:        .res 4
-fc_fly_spd:      .res 4
+fc_fly_act:      .res 3
+fc_fly_x:        .res 3
+fc_fly_y:        .res 3
+fc_fly_spd:      .res 3
 
-; ----------------------------------------------------------------------------
-; OAM BUFFER ($0200-$02FF)
-; ----------------------------------------------------------------------------
 .segment "OAM"
 fc_oam:          .res 256
 
-; ----------------------------------------------------------------------------
-; PRG-ROM CODE
-; ----------------------------------------------------------------------------
 .segment "CODE"
 
-; Direct patch slots for Famicom ROM patcher
+; 1 = Original copy (hides patcher and user slots), 0 = Displays patcher and user slots
+FC_IS_ORIGINAL_COPY:
+  .byte $01
+
 FC_PATCH_AUTHOR:
-  .byte "PATCHER:NONE"
+  .byte "PATCHER SLOT - ROM PATCH AUTHOR INFO"
 FC_PATCH_USER:
-  .byte "USER:NONE   "
+  .byte "USER SLOT - PATCHED PLAYER INFO     "
 
 FC_STR_ORIG:
-  .byte "ORIGINAL COPY"
+  .byte "ORIGINAL COPY - UNMODIFIED RETAIL ROM"
 FC_STR_KGAMER:
-  .byte "KGAMER GAMES"
-FC_STR_TITLE:
-  .byte "BEE GOLD COLLECTOR LEGACY CONSOLE EDITION"
+  .byte "KGAMER GAMES - STUDIO BRAND HEADER   "
+FC_STR_TITLE_1:
+  .byte "BEE GOLD COLLECTOR - MAIN GAME TITLE "
+FC_STR_TITLE_2:
+  .byte "LEGACY CONSOLE EDITION - SUBTITLE    "
 FC_STR_VER:
-  .byte "VER 1.0-LCE-FC"
+  .byte "VER 1.0-LCE-FC - FC BUILD VERSION    "
 FC_STR_PAT_YB:
-  .byte "DESEN: SARI-SIYAH"
+  .byte "PATTERN: YELLOW-BLACK - BEE STRIPE 1"
 FC_STR_PAT_BY:
-  .byte "DESEN: SIYAH-SARI"
+  .byte "PATTERN: BLACK-YELLOW - BEE STRIPE 2"
 
 RESET:
   sei
@@ -109,12 +112,12 @@ RESET:
   stx $2000
   stx $2001
 
-@fc_wb1:
+@wb1:
   bit $2002
-  bpl @fc_wb1
+  bpl @wb1
 
   lda #$00
-@fc_clr:
+@clr:
   sta $0000, x
   sta $0100, x
   sta $0300, x
@@ -123,26 +126,23 @@ RESET:
   sta $0600, x
   sta $0700, x
   inx
-  bne @fc_clr
+  bne @clr
 
   jsr FC_HideSprites
 
-@fc_wb2:
+@wb2:
   bit $2002
-  bpl @fc_wb2
+  bpl @wb2
 
-  lda #$00
-  sta fc_alltime_lo
-  sta fc_alltime_hi
-  sta fc_high_lo
-  sta fc_high_hi
   lda #$C3
   sta fc_rng
   lda #$79
   sta fc_rng+1
-
   lda #$00
-  sta fc_state
+  sta fc_bee1_pat
+  lda #$01
+  sta fc_bee2_pat
+
   jsr FC_LoadPalettes
   jsr FC_DrawBoot
 
@@ -154,9 +154,6 @@ RESET:
 FC_Loop:
   jmp FC_Loop
 
-; ----------------------------------------------------------------------------
-; FAMICOM NMI HANDLER
-; ----------------------------------------------------------------------------
 NMI:
   pha
   txa
@@ -174,7 +171,6 @@ NMI:
   jsr FC_ReadPads
 
   lda fc_state
-  cmp #$00
   beq @st_boot
   cmp #$01
   beq @st_menu
@@ -186,81 +182,98 @@ NMI:
 
 @st_boot:
   lda fc_pad1_new
-  and #%00010000 ; Start
-  beq @nmi_exit
+  and #%00010000
+  beq @exit
   lda #$01
   sta fc_state
   jsr FC_DrawMenu
-  jmp @nmi_exit
+  jmp @exit
 
 @st_menu:
   lda fc_pad1_new
-  and #%00100000 ; Select switches Normal / BeeRace
-  beq @m_start
+  and #%00100000
+  beq @m_pat
   lda fc_mode
   eor #$01
   sta fc_mode
   jsr FC_DrawMenu
-@m_start:
+@m_pat:
   lda fc_pad1_new
-  and #%00010000 ; Start
-  beq @nmi_exit
+  and #%10000000
+  beq @m_go
+  lda fc_bee1_pat
+  eor #$01
+  sta fc_bee1_pat
+  jsr FC_DrawMenu
+@m_go:
+  lda fc_pad1_new
+  and #%00010000
+  beq @exit
   jsr FC_StartGame
-  jmp @nmi_exit
+  jmp @exit
 
 @st_play:
   lda fc_pad1_new
-  and #%00010000 ; Start opens/closes Pause Menu
-  beq @p_step
+  and #%00010000
+  beq @run
   lda #$03
   sta fc_state
+  lda #$00
+  sta fc_pause_sel
   jsr FC_DrawPause
-  jmp @nmi_exit
+  jmp @exit
 
-@p_step:
+@run:
   jsr FC_UpdateTimer
+  lda fc_state
+  cmp #$02
+  bne @exit
   jsr FC_UpdateBees
   jsr FC_UpdateItems
   jsr FC_UpdateFlies
   jsr FC_CheckHits
   jsr FC_RenderAll
-  jmp @nmi_exit
+  lda fc_anim
+  and #$07
+  bne @exit
+  jsr FC_UpdateLiveHud
+  jmp @exit
 
 @st_pause:
   lda fc_pad1_new
-  and #%00100000 ; Select toggles Resume (0) / Main Menu (1)
-  beq @ps_ok
+  and #%00100000
+  beq @p_ok
   lda fc_pause_sel
   eor #$01
   sta fc_pause_sel
   jsr FC_DrawPause
-@ps_ok:
+@p_ok:
   lda fc_pad1_new
-  and #%00010000 ; Start confirms
-  beq @nmi_exit
+  and #%00010000
+  beq @exit
   lda fc_pause_sel
-  beq @ps_resume
+  beq @p_res
   lda #$01
   sta fc_state
   jsr FC_HideSprites
   jsr FC_DrawMenu
-  jmp @nmi_exit
-@ps_resume:
+  jmp @exit
+@p_res:
   lda #$02
   sta fc_state
   jsr FC_ClearPause
-  jmp @nmi_exit
+  jmp @exit
 
 @st_over:
   lda fc_pad1_new
   and #%00010000
-  beq @nmi_exit
+  beq @exit
   lda #$01
   sta fc_state
   jsr FC_HideSprites
   jsr FC_DrawMenu
 
-@nmi_exit:
+@exit:
   lda #$00
   sta $2005
   sta $2005
@@ -271,54 +284,50 @@ NMI:
   pla
   rti
 
-; ----------------------------------------------------------------------------
-; FAMICOM GAME FLOW & MECHANICS
-; ----------------------------------------------------------------------------
 FC_StartGame:
   lda #$02
   sta fc_state
   lda #$00
-  sta fc_score_lo
-  sta fc_score_hi
-  sta fc_drift
+  sta fc_p1_score_lo
+  sta fc_p1_score_hi
+  sta fc_p2_score_lo
+  sta fc_p2_score_hi
   sta fc_b1_meter
   sta fc_b2_meter
 
-  ; Start with 3 lives
   lda #$03
   sta fc_b1_lives
   lda #$01
   sta fc_b1_alive
-  lda #64
+  lda #56
   sta fc_b1_x
-  lda #100
+  lda #104
   sta fc_b1_y
 
   lda fc_mode
-  bne @fc_race_setup
+  bne @race_init
 
-  ; Normal mode: 15.0s = 900 frames (NTSC)
   lda #$00
   sta fc_b2_alive
+  sta fc_b2_lives
   lda #<900
   sta fc_timer
   lda #>900
   sta fc_timer+1
-  jmp @fc_spawn_all
+  jmp @spawn_all
 
-@fc_race_setup:
-  ; Auto 2-player, random P1/P2 assignment, Yellow-Black & Black-Yellow patterns
+@race_init:
   lda #$01
   sta fc_b2_alive
   lda #$03
   sta fc_b2_lives
-  lda #64
+  lda #56
   sta fc_b1_x
-  lda #76
+  lda #80
   sta fc_b1_y
-  lda #64
+  lda #56
   sta fc_b2_x
-  lda #148
+  lda #152
   sta fc_b2_y
 
   jsr FC_NextRNG
@@ -331,70 +340,74 @@ FC_StartGame:
   eor #$01
   sta fc_bee2_pat
 
-  ; BeeRace timer: 17.5s = 1050 frames (NTSC)
   lda #<1050
   sta fc_timer
   lda #>1050
   sta fc_timer+1
 
-@fc_spawn_all:
+@spawn_all:
   ldx #$03
-@sloop:
+@il:
   lda #$01
   sta fc_item_act, x
-  sta fc_fly_act, x
   jsr FC_SpawnItem
+  dex
+  bpl @il
+
+  ldx #$02
+@fl:
+  lda #$01
+  sta fc_fly_act, x
   jsr FC_SpawnFly
   dex
-  bpl @sloop
-  jsr FC_DrawHud
+  bpl @fl
+
+  jsr FC_DrawHudBase
+  jsr FC_UpdateLiveHud
   rts
 
 FC_SpawnItem:
   jsr FC_NextRNG
   and #$7F
   clc
-  adc #110
+  adc #112
   sta fc_item_x, x
   jsr FC_NextRNG
   and #$7F
   clc
-  adc #44
+  adc #48
   sta fc_item_y, x
 
-  ; Rare loot probabilities: Diamond(100) <2%, Ingot(75) <5%, Gold(50) <23%, Silver(25) <30%, Bronze(15) 40%
   jsr FC_NextRNG
-  sta fc_t1
-  lda #$00
 @m100:
   cmp #100
-  bcc @got_m
+  bcc @rolled
   sec
   sbc #100
   jmp @m100
-@got_m:
+@rolled:
   cmp #2
-  bcc @k_dia
+  bcc @dia
   cmp #7
-  bcc @k_ing
+  bcc @ing
   cmp #30
-  bcc @k_gld
+  bcc @gld
   cmp #60
-  bcc @k_slv
+  bcc @slv
   lda #$00
-  jmp @k_save
-@k_dia:
+  jmp @save
+@dia:
   lda #$04
-  jmp @k_save
-@k_ing:
+  jmp @save
+@ing:
   lda #$03
-  jmp @k_save
-@k_gld:
+  jmp @save
+@gld:
   lda #$02
-  jmp @k_save
-@k_slv:
+  jmp @save
+@slv:
   lda #$01
-@k_save:
+@save:
   sta fc_item_kind, x
   rts
 
@@ -407,7 +420,7 @@ FC_SpawnFly:
   jsr FC_NextRNG
   and #$7F
   clc
-  adc #40
+  adc #48
   sta fc_fly_y, x
   jsr FC_NextRNG
   and #$01
@@ -418,38 +431,32 @@ FC_SpawnFly:
 
 FC_UpdateTimer:
   lda fc_timer
-  bne @dec_t
+  bne @dec
   lda fc_timer+1
-  beq @over_t
+  beq @exp
   dec fc_timer+1
-@dec_t:
+@dec:
   dec fc_timer
   rts
-@over_t:
+@exp:
   lda #$04
   sta fc_state
   jsr FC_DrawOver
   rts
 
 FC_UpdateBees:
-  lda fc_anim
-  and #$03
-  bne @b1_step
-  inc fc_drift
-
-@b1_step:
   lda fc_b1_alive
-  beq @b2_step
+  beq @b2
 
   lda fc_mode
-  beq @p1_b1
+  beq @p1_1
   lda fc_p1_random
-  bne @p1_b1
+  bne @p1_1
   lda fc_pad2
-  jmp @mv_b1
-@p1_b1:
+  jmp @c1
+@p1_1:
   lda fc_pad1
-@mv_b1:
+@c1:
   sta fc_t1
 
   lda fc_anim
@@ -459,22 +466,22 @@ FC_UpdateBees:
 @d1:
   lda fc_t1
   and #%00001000
-  beq @d1_dn
+  beq @d1_d
   dec fc_b1_y
   dec fc_b1_y
-@d1_dn:
+@d1_d:
   lda fc_t1
   and #%00000100
-  beq @d1_lt
+  beq @d1_l
   inc fc_b1_y
   inc fc_b1_y
-@d1_lt:
+@d1_l:
   lda fc_t1
   and #%00000010
-  beq @d1_rt
+  beq @d1_r
   dec fc_b1_x
   dec fc_b1_x
-@d1_rt:
+@d1_r:
   lda fc_t1
   and #%00000001
   beq @cl1
@@ -484,37 +491,37 @@ FC_UpdateBees:
 @cl1:
   lda fc_b1_x
   cmp #16
-  bcs @c1x
+  bcs @x1m
   lda #16
-@c1x:
+@x1m:
   cmp #232
-  bcc @s1x
+  bcc @x1o
   lda #232
-@s1x:
+@x1o:
   sta fc_b1_x
 
   lda fc_b1_y
-  cmp #36
-  bcs @c1y
-  lda #36
-@c1y:
-  cmp #216
-  bcc @s1y
-  lda #216
-@s1y:
+  cmp #40
+  bcs @y1m
+  lda #40
+@y1m:
+  cmp #214
+  bcc @y1o
+  lda #214
+@y1o:
   sta fc_b1_y
 
-@b2_step:
+@b2:
   lda fc_b2_alive
-  beq @b_done
+  beq @done
 
   lda fc_p1_random
-  bne @p2_b2
+  bne @p2_2
   lda fc_pad1
-  jmp @mv_b2
-@p2_b2:
+  jmp @c2
+@p2_2:
   lda fc_pad2
-@mv_b2:
+@c2:
   sta fc_t1
 
   lda fc_anim
@@ -524,22 +531,22 @@ FC_UpdateBees:
 @d2:
   lda fc_t1
   and #%00001000
-  beq @d2_dn
+  beq @d2_d
   dec fc_b2_y
   dec fc_b2_y
-@d2_dn:
+@d2_d:
   lda fc_t1
   and #%00000100
-  beq @d2_lt
+  beq @d2_l
   inc fc_b2_y
   inc fc_b2_y
-@d2_lt:
+@d2_l:
   lda fc_t1
   and #%00000010
-  beq @d2_rt
+  beq @d2_r
   dec fc_b2_x
   dec fc_b2_x
-@d2_rt:
+@d2_r:
   lda fc_t1
   and #%00000001
   beq @cl2
@@ -549,60 +556,81 @@ FC_UpdateBees:
 @cl2:
   lda fc_b2_x
   cmp #16
-  bcs @c2x
+  bcs @x2m
   lda #16
-@c2x:
+@x2m:
   cmp #232
-  bcc @s2x
+  bcc @x2o
   lda #232
-@s2x:
+@x2o:
   sta fc_b2_x
 
   lda fc_b2_y
-  cmp #36
-  bcs @c2y
-  lda #36
-@c2y:
-  cmp #216
-  bcc @s2y
-  lda #216
-@s2y:
+  cmp #40
+  bcs @y2m
+  lda #40
+@y2m:
+  cmp #214
+  bcc @y2o
+  lda #214
+@y2o:
   sta fc_b2_y
 
-@b_done:
+@done:
   rts
 
 FC_UpdateItems:
   ldx #$03
-@il:
-  lda fc_item_act, x
-  beq @in
+@l:
   dec fc_item_x, x
   lda fc_item_x, x
   cmp #12
-  bcs @in
+  bcs @n
   jsr FC_SpawnItem
-@in:
+@n:
   dex
-  bpl @il
+  bpl @l
   rts
 
 FC_UpdateFlies:
-  ldx #$03
-@fl:
-  lda fc_fly_act, x
-  beq @fn
+  ldx #$02
+@l:
   lda fc_fly_x, x
   sec
   sbc fc_fly_spd, x
   sta fc_fly_x, x
+
+  lda fc_anim
+  lsr a
+  clc
+  adc fc_fly_x, x
+  and #$03
+  beq @up
+  cmp #$02
+  bne @edge
+  inc fc_fly_y, x
+  jmp @edge
+@up:
+  dec fc_fly_y, x
+@edge:
+  lda fc_fly_y, x
+  cmp #40
+  bcs @ym
+  lda #40
+@ym:
+  cmp #212
+  bcc @yo
+  lda #212
+@yo:
+  sta fc_fly_y, x
+
   lda fc_fly_x, x
   cmp #12
-  bcs @fn
+  bcs @n
   jsr FC_SpawnFly
-@fn:
+@n:
   dex
-  bpl @fl
+  bpl @l
   rts
 
 FC_CheckHits:
@@ -612,118 +640,119 @@ FC_CheckHits:
   sta fc_t2
   lda fc_b1_y
   sta fc_t3
+
   ldx #$03
-@c1i:
+@i1:
   lda fc_item_x, x
   sec
   sbc fc_t2
   clc
   adc #8
-  cmp #16
-  bcs @c1in
+  cmp #18
+  bcs @i1n
   lda fc_item_y, x
   sec
   sbc fc_t3
   clc
   adc #8
-  cmp #16
-  bcs @c1in
-  jsr FC_AddLoot
+  cmp #18
+  bcs @i1n
+  jsr FC_AddB1
   jsr FC_SpawnItem
-@c1in:
+@i1n:
   dex
-  bpl @c1i
+  bpl @i1
 
-  ldx #$03
-@c1f:
+  ldx #$02
+@f1:
   lda fc_fly_x, x
   sec
   sbc fc_t2
   clc
-  adc #8
-  cmp #16
-  bcs @c1fn
+  adc #10
+  cmp #20
+  bcs @f1n
   lda fc_fly_y, x
   sec
   sbc fc_t3
   clc
-  adc #8
-  cmp #16
-  bcs @c1fn
+  adc #10
+  cmp #20
+  bcs @f1n
   jsr FC_HitB1
   jsr FC_SpawnFly
-@c1fn:
+@f1n:
   dex
-  bpl @c1f
+  bpl @f1
 
 @ch2:
   lda fc_b2_alive
-  beq @ch_end
+  beq @end
   lda fc_b2_x
   sta fc_t2
   lda fc_b2_y
   sta fc_t3
+
   ldx #$03
-@c2i:
+@i2:
   lda fc_item_x, x
   sec
   sbc fc_t2
   clc
   adc #8
-  cmp #16
-  bcs @c2in
+  cmp #18
+  bcs @i2n
   lda fc_item_y, x
   sec
   sbc fc_t3
   clc
   adc #8
-  cmp #16
-  bcs @c2in
-  jsr FC_AddLoot
+  cmp #18
+  bcs @i2n
+  jsr FC_AddB2
   jsr FC_SpawnItem
-@c2in:
+@i2n:
   dex
-  bpl @c2i
+  bpl @i2
 
-  ldx #$03
-@c2f:
+  ldx #$02
+@f2:
   lda fc_fly_x, x
   sec
   sbc fc_t2
   clc
-  adc #8
-  cmp #16
-  bcs @c2fn
+  adc #10
+  cmp #20
+  bcs @f2n
   lda fc_fly_y, x
   sec
   sbc fc_t3
   clc
-  adc #8
-  cmp #16
-  bcs @c2fn
+  adc #10
+  cmp #20
+  bcs @f2n
   jsr FC_HitB2
   jsr FC_SpawnFly
-@c2fn:
+@f2n:
   dex
-  bpl @c2f
+  bpl @f2
 
-@ch_end:
+@end:
   rts
 
-FC_AddLoot:
+FC_AddB1:
   ldy fc_item_kind, x
   lda FC_LootPts, y
   sta fc_t1
 
-  lda fc_score_lo
+  lda fc_p1_score_lo
   clc
   adc fc_t1
-  sta fc_score_lo
-  lda fc_score_hi
+  sta fc_p1_score_lo
+  lda fc_p1_score_hi
   adc #$00
-  sta fc_score_hi
+  sta fc_p1_score_hi
 
-  ; All-time sum never resets
   lda fc_alltime_lo
   clc
   adc fc_t1
@@ -732,74 +761,111 @@ FC_AddLoot:
   adc #$00
   sta fc_alltime_hi
 
-  lda fc_score_hi
+  lda fc_p1_score_hi
   cmp fc_high_hi
-  bcc @chk_life
-  bne @upd_hi
-  lda fc_score_lo
+  bcc @m1
+  bne @s1
+  lda fc_p1_score_lo
   cmp fc_high_lo
-  bcc @chk_life
-@upd_hi:
-  lda fc_score_lo
+  bcc @m1
+@s1:
+  lda fc_p1_score_lo
   sta fc_high_lo
-  lda fc_score_hi
+  lda fc_p1_score_hi
   sta fc_high_hi
-
-@chk_life:
+@m1:
   inc fc_b1_meter
   lda fc_b1_meter
   cmp #5
-  bcc @ldone
+  bcc @r
   lda #$00
   sta fc_b1_meter
   lda fc_b1_lives
   clc
-  adc #$02 ; Stack +2 lives when life meter fills
+  adc #$02
   sta fc_b1_lives
-  lda fc_b2_alive
-  beq @ldone
+@r:
+  rts
+
+FC_AddB2:
+  ldy fc_item_kind, x
+  lda FC_LootPts, y
+  sta fc_t1
+
+  lda fc_p2_score_lo
+  clc
+  adc fc_t1
+  sta fc_p2_score_lo
+  lda fc_p2_score_hi
+  adc #$00
+  sta fc_p2_score_hi
+
+  lda fc_alltime_lo
+  clc
+  adc fc_t1
+  sta fc_alltime_lo
+  lda fc_alltime_hi
+  adc #$00
+  sta fc_alltime_hi
+
+  lda fc_p2_score_hi
+  cmp fc_high_hi
+  bcc @m2
+  bne @s2
+  lda fc_p2_score_lo
+  cmp fc_high_lo
+  bcc @m2
+@s2:
+  lda fc_p2_score_lo
+  sta fc_high_lo
+  lda fc_p2_score_hi
+  sta fc_high_hi
+@m2:
+  inc fc_b2_meter
+  lda fc_b2_meter
+  cmp #5
+  bcc @r
+  lda #$00
+  sta fc_b2_meter
   lda fc_b2_lives
   clc
   adc #$02
   sta fc_b2_lives
-@ldone:
+@r:
   rts
 
 FC_HitB1:
   dec fc_b1_lives
-  bne @h1r
+  bne @r
   lda #$00
   sta fc_b1_alive
   lda fc_mode
-  bne @end_now1
+  bne @ov
   lda fc_b2_alive
-  bne @h1r
-@end_now1:
+  bne @r
+@ov:
   lda #$04
   sta fc_state
   jsr FC_DrawOver
-@h1r:
+@r:
   rts
 
 FC_HitB2:
   dec fc_b2_lives
-  bne @h2r
+  bne @r
   lda #$00
   sta fc_b2_alive
   lda fc_mode
-  bne @end_now2
+  bne @ov
   lda fc_b1_alive
-  bne @h2r
-@end_now2:
+  bne @r
+@ov:
   lda #$04
   sta fc_state
   jsr FC_DrawOver
-@h2r:
+@r:
   rts
 
-; ----------------------------------------------------------------------------
-; FAMICOM RENDERING
-; ----------------------------------------------------------------------------
 FC_RenderAll:
   jsr FC_HideSprites
   ldy #$00
@@ -815,7 +881,7 @@ FC_RenderAll:
 
 @rb2:
   lda fc_b2_alive
-  beq @ritems
+  beq @ri
   lda fc_b2_x
   sta fc_t2
   lda fc_b2_y
@@ -823,16 +889,16 @@ FC_RenderAll:
   lda fc_bee2_pat
   jsr FC_PutBee
 
-@ritems:
+@ri:
   ldx #$03
-@ril:
+@il:
   lda fc_item_act, x
-  beq @rin
+  beq @in
   lda fc_item_y, x
   sta fc_oam, y
   lda fc_item_kind, x
   clc
-  adc #$10
+  adc #$05
   sta fc_oam+1, y
   lda #$02
   sta fc_oam+2, y
@@ -842,38 +908,38 @@ FC_RenderAll:
   iny
   iny
   iny
-@rin:
+@in:
   dex
-  bpl @ril
+  bpl @il
 
-@rflies:
-  ldx #$03
-@rfl:
+@rf:
+  ldx #$02
+@fl:
   lda fc_fly_act, x
-  beq @rfn
-  lda fc_fly_y, x
-  sta fc_oam, y
-  lda #$15
-  sta fc_oam+1, y
-  lda #$03
-  sta fc_oam+2, y
+  beq @fn
   lda fc_fly_x, x
-  sta fc_oam+3, y
-  iny
-  iny
-  iny
-  iny
-@rfn:
+  sta fc_t2
+  lda fc_fly_y, x
+  sta fc_t3
+  jsr FC_PutRealisticFly
+@fn:
   dex
-  bpl @rfl
+  bpl @fl
   rts
 
 FC_PutBee:
   sta fc_t1
-  ; Wing/Antennae left
+  lda fc_anim
+  and #$04
+  lsr a
+  lsr a
+  sta fc_val_lo
+
   lda fc_t3
   sec
   sbc #$08
+  clc
+  adc fc_val_lo
   sta fc_oam, y
   lda #$01
   sta fc_oam+1, y
@@ -886,10 +952,11 @@ FC_PutBee:
   iny
   iny
 
-  ; Wing/Antennae right
   lda fc_t3
   sec
   sbc #$08
+  clc
+  adc fc_val_lo
   sta fc_oam, y
   lda #$02
   sta fc_oam+1, y
@@ -904,7 +971,6 @@ FC_PutBee:
   iny
   iny
 
-  ; Body + Eyes + Stripes + Legs
   lda fc_t3
   sta fc_oam, y
   lda #$03
@@ -918,7 +984,6 @@ FC_PutBee:
   iny
   iny
 
-  ; Stinger + Rear
   lda fc_t3
   sta fc_oam, y
   lda #$04
@@ -935,16 +1000,85 @@ FC_PutBee:
   iny
   rts
 
+FC_PutRealisticFly:
+  lda fc_anim
+  and #$02
+  lsr a
+  sta fc_val_lo
+
+  lda fc_t3
+  sec
+  sbc #$08
+  sta fc_oam, y
+  lda #$0A
+  sta fc_oam+1, y
+  lda #$03
+  sta fc_oam+2, y
+  lda fc_t2
+  sta fc_oam+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda fc_t3
+  sec
+  sbc #$08
+  clc
+  adc fc_val_lo
+  sta fc_oam, y
+  lda #$0B
+  sta fc_oam+1, y
+  lda #$03
+  sta fc_oam+2, y
+  lda fc_t2
+  clc
+  adc #$08
+  sta fc_oam+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda fc_t3
+  sta fc_oam, y
+  lda #$0C
+  sta fc_oam+1, y
+  lda #$03
+  sta fc_oam+2, y
+  lda fc_t2
+  sta fc_oam+3, y
+  iny
+  iny
+  iny
+  iny
+
+  lda fc_t3
+  sta fc_oam, y
+  lda #$0D
+  sta fc_oam+1, y
+  lda #$03
+  sta fc_oam+2, y
+  lda fc_t2
+  clc
+  adc #$08
+  sta fc_oam+3, y
+  iny
+  iny
+  iny
+  iny
+  rts
+
 FC_HideSprites:
   ldx #$00
   lda #$FE
-@hs:
+@l:
   sta fc_oam, x
   inx
   inx
   inx
   inx
-  bne @hs
+  bne @l
   rts
 
 FC_LoadPalettes:
@@ -954,12 +1088,457 @@ FC_LoadPalettes:
   lda #$00
   sta $2006
   ldx #$00
-@lp:
+@l:
   lda FC_Palette, x
   sta $2007
   inx
   cpx #32
-  bne @lp
+  bne @l
+  rts
+
+FC_DrawBoot:
+  jsr FC_ClrNT
+  ldx #4
+  ldy #9
+  jsr FC_AddrXY
+  ldx #$00
+@b1:
+  lda FC_STR_ORIG, x
+  sta $2007
+  inx
+  cpx #37
+  bne @b1
+
+  ldx #7
+  ldy #10
+  jsr FC_AddrXY
+  ldx #$00
+@b2:
+  lda FC_STR_KGAMER, x
+  sta $2007
+  inx
+  cpx #37
+  bne @b2
+
+  lda FC_IS_ORIGINAL_COPY
+  bne @skip_fc_patch
+
+  ldx #10
+  ldy #10
+  jsr FC_AddrXY
+  ldx #$00
+@b3:
+  lda FC_PATCH_AUTHOR, x
+  sta $2007
+  inx
+  cpx #36
+  bne @b3
+
+@skip_fc_patch:
+  ldx #13
+  ldy #9
+  jsr FC_AddrXY
+  ldx #$00
+@b5:
+  lda FC_STR_VER, x
+  sta $2007
+  inx
+  cpx #37
+  bne @b5
+
+  ldx #18
+  ldy #10
+  jsr FC_AddrXY
+  ldx #$00
+@b6:
+  lda FC_StrStart, x
+  sta $2007
+  inx
+  cpx #37
+  bne @b6
+  rts
+
+FC_DrawMenu:
+  jsr FC_ClrNT
+  ldx #1
+  ldy #2
+  jsr FC_AddrXY
+  ldx #$00
+@m0:
+  lda FC_STR_KGAMER, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m0
+
+  ldx #4
+  ldy #7
+  jsr FC_AddrXY
+  ldx #$00
+@m1:
+  lda FC_STR_TITLE_1, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m1
+
+  ldx #5
+  ldy #5
+  jsr FC_AddrXY
+  ldx #$00
+@m1b:
+  lda FC_STR_TITLE_2, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m1b
+
+  ldx #8
+  ldy #4
+  jsr FC_AddrXY
+  ldx #$00
+@m2:
+  lda FC_LblHigh, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m2
+  lda fc_high_lo
+  sta fc_val_lo
+  lda fc_high_hi
+  sta fc_val_hi
+  jsr FC_PrintDec16
+
+  ldx #10
+  ldy #4
+  jsr FC_AddrXY
+  ldx #$00
+@m3:
+  lda FC_LblAllTime, x
+  sta $2007
+  inx
+  cpx #37
+  bne @m3
+  lda fc_alltime_lo
+  sta fc_val_lo
+  lda fc_alltime_hi
+  sta fc_val_hi
+  jsr FC_PrintDec16
+
+  ldx #13
+  ldy #4
+  jsr FC_AddrXY
+  lda fc_mode
+  beq @mn
+  ldx #$00
+@mr:
+  lda FC_LblRace, x
+  sta $2007
+  inx
+  cpx #37
+  bne @mr
+  jmp @mp
+@mn:
+  ldx #$00
+@mn2:
+  lda FC_LblNorm, x
+  sta $2007
+  inx
+  cpx #37
+  bne @mn2
+
+@mp:
+  ldx #15
+  ldy #4
+  jsr FC_AddrXY
+  lda fc_bee1_pat
+  beq @pyb
+  ldx #$00
+@pby:
+  lda FC_STR_PAT_BY, x
+  sta $2007
+  inx
+  cpx #37
+  bne @pby
+  jmp @ml
+@pyb:
+  ldx #$00
+@pyb2:
+  lda FC_STR_PAT_YB, x
+  sta $2007
+  inx
+  cpx #37
+  bne @pyb2
+
+@ml:
+  lda FC_IS_ORIGINAL_COPY
+  bne @skip_fc_user
+  ldx #18
+  ldy #4
+  jsr FC_AddrXY
+  ldx #$00
+@ml2:
+  lda FC_PATCH_USER, x
+  sta $2007
+  inx
+  cpx #36
+  bne @ml2
+
+@skip_fc_user:
+  ldx #21
+  ldy #4
+  jsr FC_AddrXY
+  ldx #$00
+@mh:
+  lda FC_StrHelp, x
+  sta $2007
+  inx
+  cpx #37
+  bne @mh
+  rts
+
+FC_DrawHudBase:
+  jsr FC_ClrNT
+  ldx #1
+  ldy #2
+  jsr FC_AddrXY
+  ldx #$00
+@h1:
+  lda FC_HudLine1, x
+  sta $2007
+  inx
+  cpx #37
+  bne @h1
+
+  lda fc_mode
+  beq @done
+  ldx #2
+  ldy #2
+  jsr FC_AddrXY
+  ldx #$00
+@h2:
+  lda FC_STR_PAT_YB, x
+  sta $2007
+  inx
+  cpx #37
+  bne @h2
+@done:
+  rts
+
+FC_UpdateLiveHud:
+  ldx #1
+  ldy #7
+  jsr FC_AddrXY
+  lda fc_p1_score_lo
+  sta fc_val_lo
+  lda fc_p1_score_hi
+  sta fc_val_hi
+  jsr FC_PrintDec16
+
+  ldx #1
+  ldy #19
+  jsr FC_AddrXY
+  lda fc_b1_lives
+  clc
+  adc #'0'
+  sta $2007
+
+  ldx #1
+  ldy #29
+  jsr FC_AddrXY
+  jsr FC_CalcSec
+  sta fc_val_lo
+  lda #$00
+  sta fc_val_hi
+  jsr FC_PrintDec2
+
+  lda fc_mode
+  beq @end_fc_hud
+  ldx #2
+  ldy #20
+  jsr FC_AddrXY
+  lda #'P'
+  sta $2007
+  lda #'2'
+  sta $2007
+  lda #':'
+  sta $2007
+  lda fc_b2_lives
+  clc
+  adc #'0'
+  sta $2007
+  lda #' '
+  sta $2007
+  lda fc_p2_score_lo
+  sta fc_val_lo
+  lda fc_p2_score_hi
+  sta fc_val_hi
+  jsr FC_PrintDec16
+@end_fc_hud:
+  rts
+
+FC_CalcSec:
+  lda fc_timer
+  sta fc_t1
+  lda fc_timer+1
+  sta fc_t2
+  ldx #$00
+@sub60:
+  lda fc_t1
+  sec
+  sbc #60
+  sta fc_t3
+  lda fc_t2
+  sbc #$00
+  bcc @done_s
+  sta fc_t2
+  lda fc_t3
+  sta fc_t1
+  inx
+  jmp @sub60
+@done_s:
+  txa
+  rts
+
+FC_PrintDec16:
+  ldx #$04
+@clr_d:
+  lda #'0'
+  sta fc_dec_buf, x
+  dex
+  bpl @clr_d
+
+@d10000:
+  lda fc_val_lo
+  sec
+  sbc #<10000
+  sta fc_t1
+  lda fc_val_hi
+  sbc #>10000
+  bcc @d1000
+  sta fc_val_hi
+  lda fc_t1
+  sta fc_val_lo
+  inc fc_dec_buf
+  jmp @d10000
+
+@d1000:
+  lda fc_val_lo
+  sec
+  sbc #<1000
+  sta fc_t1
+  lda fc_val_hi
+  sbc #>1000
+  bcc @d100
+  sta fc_val_hi
+  lda fc_t1
+  sta fc_val_lo
+  inc fc_dec_buf+1
+  jmp @d1000
+
+@d100:
+  lda fc_val_lo
+  sec
+  sbc #100
+  sta fc_t1
+  lda fc_val_hi
+  sbc #$00
+  bcc @d10
+  sta fc_val_hi
+  lda fc_t1
+  sta fc_val_lo
+  inc fc_dec_buf+2
+  jmp @d100
+
+@d10:
+  lda fc_val_lo
+  sec
+  sbc #10
+  bcc @d1
+  sta fc_val_lo
+  inc fc_dec_buf+3
+  jmp @d10
+@d1:
+  lda fc_val_lo
+  clc
+  adc #'0'
+  sta fc_dec_buf+4
+
+  ldx #$00
+@out_d:
+  lda fc_dec_buf, x
+  sta $2007
+  inx
+  cpx #$05
+  bne @out_d
+  rts
+
+FC_PrintDec2:
+  ldx #'0'
+@t10:
+  lda fc_val_lo
+  cmp #10
+  bcc @t1
+  sec
+  sbc #10
+  sta fc_val_lo
+  inx
+  jmp @t10
+@t1:
+  stx $2007
+  lda fc_val_lo
+  clc
+  adc #'0'
+  sta $2007
+  rts
+
+FC_DrawPause:
+  ldx #12
+  ldy #6
+  jsr FC_AddrXY
+  lda fc_pause_sel
+  bne @p_menu
+  ldx #$00
+@p1:
+  lda FC_PauseResume, x
+  sta $2007
+  inx
+  cpx #37
+  bne @p1
+  rts
+@p_menu:
+  ldx #$00
+@p2:
+  lda FC_PauseMenu, x
+  sta $2007
+  inx
+  cpx #37
+  bne @p2
+  rts
+
+FC_ClearPause:
+  ldx #12
+  ldy #6
+  jsr FC_AddrXY
+  ldx #37
+  lda #' '
+@cp:
+  sta $2007
+  dex
+  bne @cp
+  rts
+
+FC_DrawOver:
+  ldx #14
+  ldy #7
+  jsr FC_AddrXY
+  ldx #$00
+@go:
+  lda FC_OverText, x
+  sta $2007
+  inx
+  cpx #37
+  bne @go
   rts
 
 FC_ClrNT:
@@ -970,7 +1549,7 @@ FC_ClrNT:
   sta $2006
   ldx #$00
   ldy #$04
-  lda #$00
+  lda #' '
 @cn:
   sta $2007
   inx
@@ -1001,198 +1580,6 @@ FC_AddrXY:
   sta $2006
   rts
 
-FC_DrawBoot:
-  jsr FC_ClrNT
-  ldx #4
-  ldy #9
-  jsr FC_AddrXY
-  ldx #$00
-@b1:
-  lda FC_STR_ORIG, x
-  sta $2007
-  inx
-  cpx #13
-  bne @b1
-
-  ldx #7
-  ldy #10
-  jsr FC_AddrXY
-  ldx #$00
-@b2:
-  lda FC_STR_KGAMER, x
-  sta $2007
-  inx
-  cpx #12
-  bne @b2
-
-  ldx #10
-  ldy #10
-  jsr FC_AddrXY
-  ldx #$00
-@b3:
-  lda FC_PATCH_AUTHOR, x
-  sta $2007
-  inx
-  cpx #12
-  bne @b3
-
-  ldx #12
-  ldy #10
-  jsr FC_AddrXY
-  ldx #$00
-@b4:
-  lda FC_PATCH_USER, x
-  sta $2007
-  inx
-  cpx #12
-  bne @b4
-
-  ldx #15
-  ldy #9
-  jsr FC_AddrXY
-  ldx #$00
-@b5:
-  lda FC_STR_VER, x
-  sta $2007
-  inx
-  cpx #14
-  bne @b5
-  rts
-
-FC_DrawMenu:
-  jsr FC_ClrNT
-  ldx #1
-  ldy #2
-  jsr FC_AddrXY
-  ldx #$00
-@m0:
-  lda FC_STR_KGAMER, x
-  sta $2007
-  inx
-  cpx #12
-  bne @m0
-
-  ldx #4
-  ldy #2
-  jsr FC_AddrXY
-  ldx #$00
-@m1:
-  lda FC_STR_TITLE, x
-  sta $2007
-  inx
-  cpx #41
-  bne @m1
-
-  ldx #13
-  ldy #4
-  jsr FC_AddrXY
-  lda fc_mode
-  beq @mn
-  ldx #$00
-@mr:
-  lda FC_LblRace, x
-  sta $2007
-  inx
-  cpx #16
-  bne @mr
-  jmp @mp
-@mn:
-  ldx #$00
-@mn2:
-  lda FC_LblNorm, x
-  sta $2007
-  inx
-  cpx #16
-  bne @mn2
-
-@mp:
-  ldx #15
-  ldy #4
-  jsr FC_AddrXY
-  lda fc_bee1_pat
-  beq @pyb
-  ldx #$00
-@pby:
-  lda FC_STR_PAT_BY, x
-  sta $2007
-  inx
-  cpx #18
-  bne @pby
-  jmp @ml
-@pyb:
-  ldx #$00
-@pyb2:
-  lda FC_STR_PAT_YB, x
-  sta $2007
-  inx
-  cpx #18
-  bne @pyb2
-
-@ml:
-  ldx #18
-  ldy #4
-  jsr FC_AddrXY
-  ldx #$00
-@ml2:
-  lda FC_PATCH_USER, x
-  sta $2007
-  inx
-  cpx #12
-  bne @ml2
-  rts
-
-FC_DrawHud:
-  jsr FC_ClrNT
-  ldx #1
-  ldy #2
-  jsr FC_AddrXY
-  ldx #$00
-@h1:
-  lda FC_HudTxt, x
-  sta $2007
-  inx
-  cpx #28
-  bne @h1
-  rts
-
-FC_DrawPause:
-  ldx #12
-  ldy #10
-  jsr FC_AddrXY
-  ldx #$00
-@dp1:
-  lda FC_PauseTxt, x
-  sta $2007
-  inx
-  cpx #28
-  bne @dp1
-  rts
-
-FC_ClearPause:
-  ldx #12
-  ldy #10
-  jsr FC_AddrXY
-  ldx #28
-  lda #$00
-@dp2:
-  sta $2007
-  dex
-  bne @dp2
-  rts
-
-FC_DrawOver:
-  ldx #14
-  ldy #10
-  jsr FC_AddrXY
-  ldx #$00
-@do1:
-  lda FC_OverTxt, x
-  sta $2007
-  inx
-  cpx #18
-  bne @do1
-  rts
-
 FC_ReadPads:
   lda fc_pad1
   sta fc_pad1_prev
@@ -1205,7 +1592,7 @@ FC_ReadPads:
   sta $4016
 
   ldx #$08
-@rp:
+@r:
   lda $4016
   lsr a
   rol fc_pad1
@@ -1213,7 +1600,7 @@ FC_ReadPads:
   lsr a
   rol fc_pad2
   dex
-  bne @rp
+  bne @r
 
   lda fc_pad1_prev
   eor #$FF
@@ -1241,19 +1628,29 @@ FC_LootPts:
   .byte 15, 25, 50, 75, 100
 
 FC_Palette:
-  .byte $0F, $28, $16, $30,  $0F, $1A, $2A, $30,  $0F, $27, $38, $30,  $0F, $11, $21, $30
-  .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $00, $10, $30
+  .byte $0F, $30, $28, $16,  $0F, $2A, $1A, $30,  $0F, $27, $38, $30,  $0F, $11, $21, $30
+  .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $0F, $16, $20
 
+FC_LblHigh:
+  .byte "HIGH SCORE: - BEST RUN SCORE RECORD"
+FC_LblAllTime:
+  .byte "ALL-TIME SUM: - CUMULATIVE POINTS  "
 FC_LblNorm:
-  .byte "MODE: NORMAL 15S"
+  .byte "MODE: NORMAL 15.0S - SINGLE PLAYER "
 FC_LblRace:
-  .byte "MODE: BEE RACE  "
-FC_HudTxt:
-  .byte "BEE GOLD FC LIVES:3 TIME:OK "
-FC_PauseTxt:
-  .byte "PAUSE [SEL] ANA MENU/DEVAM  "
-FC_OverTxt:
-  .byte "OYUN BITTI - START"
+  .byte "MODE: BEE RACE 17.5S - 2P RANDOM   "
+FC_HudLine1:
+  .byte "SCR:00000 LIF:3 TIM:15S - LIVE HUD   "
+FC_PauseResume:
+  .byte "[RESUME]   MAIN MENU - PAUSE OPTION"
+FC_PauseMenu:
+  .byte " RESUME   [MAIN MENU] - PAUSE OPTION"
+FC_OverText:
+  .byte "GAME OVER - PRESS START FOR MENU     "
+FC_StrStart:
+  .byte "PRESS START - OPEN MAIN MENU SCREEN  "
+FC_StrHelp:
+  .byte "SEL:MODE A:STRIPE START:PLAY         "
 
 .segment "VECTORS"
   .word NMI
@@ -1262,34 +1659,112 @@ FC_OverTxt:
 
 .segment "CHARS"
   .res 16
+  ; $01-$04 Cartoon bee tiles
   .byte %00010000, %00100000, %01001100, %00010010, %00010010, %00001100, %00000000, %00000000
   .byte %00010000, %00100000, %01001100, %00011110, %00011110, %00001100, %00000000, %00000000
-
   .byte %00001000, %00000100, %00110010, %01001000, %01001000, %00110000, %00000000, %00000000
   .byte %00001000, %00000100, %00110010, %01111000, %01111000, %00110000, %00000000, %00000000
-
   .byte %00111100, %01100110, %01111110, %01011010, %01111110, %00111100, %00100100, %01000010
   .byte %00111100, %01100110, %01000010, %01111110, %01000010, %00111100, %00100100, %01000010
-
   .byte %01110000, %01111000, %01111100, %01111000, %01110000, %00000000, %00000000, %00000000
   .byte %01010000, %01111000, %01011100, %01111000, %01010000, %00000000, %00000000, %00000000
 
+  ; $05-$09 Loot tiles
   .byte %00111100, %01111110, %01100110, %01100110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00111100, %01111110, %01110110, %01100110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00111100, %01111110, %01111010, %01110010, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
-
   .byte %00000000, %01111110, %11111111, %11111111, %01111110, %00000000, %00000000, %00000000
   .byte %00000000, %01111110, %11000011, %11111111, %01111110, %00000000, %00000000, %00000000
-
   .byte %00011000, %00111100, %01111110, %11111111, %01111110, %00111100, %00011000, %00000000
   .byte %00011000, %00111100, %01100110, %11000011, %01100110, %00111100, %00011000, %00000000
 
-  .byte %01100110, %10011001, %00111100, %01111110, %00111100, %01011010, %10011001, %00000000
-  .byte %01100110, %10011001, %00111100, %01111110, %00111100, %01111110, %00100100, %00000000
+  ; $0A-$0D Realistic 16x16 housefly tiles
+  .byte %00000000, %00010000, %00111100, %01111110, %01111110, %00111111, %00001111, %00010011
+  .byte %00000000, %00000000, %00111100, %01101110, %01101110, %00111100, %00000000, %00000000
+  .byte %00000000, %01111100, %10010010, %10101001, %11010101, %11111110, %01111100, %00000000
+  .byte %00000000, %01111100, %11111110, %11111111, %11111111, %11111110, %01111100, %00000000
+  .byte %00111111, %01111111, %10111111, %00101011, %01001000, %10010000, %00100000, %00000000
+  .byte %00011111, %00101011, %00111111, %00000011, %00000000, %00000000, %00000000, %00000000
+  .byte %11111100, %11111110, %11111111, %11111110, %01111100, %00101000, %00010100, %00000010
+  .byte %11011000, %11111110, %11011011, %11111110, %01111100, %00000000, %00000000, %00000000
 
-  .res $2000 - ($16 * 16)
+  .res ($20 - $0E) * 16
+
+  .macro GLYPH r0,r1,r2,r3,r4,r5,r6,r7
+    .byte r0,r1,r2,r3,r4,r5,r6,r7
+    .byte 0,0,0,0,0,0,0,0
+  .endmacro
+
+  GLYPH $00,$00,$00,$00,$00,$00,$00,$00
+  GLYPH $18,$18,$18,$18,$18,$00,$18,$00
+  GLYPH $66,$66,$24,$00,$00,$00,$00,$00
+  GLYPH $24,$7E,$24,$24,$7E,$24,$00,$00
+  GLYPH $18,$3E,$58,$3C,$1A,$7C,$18,$00
+  GLYPH $62,$64,$08,$10,$26,$46,$00,$00
+  GLYPH $30,$48,$30,$52,$4C,$36,$00,$00
+  GLYPH $18,$18,$10,$00,$00,$00,$00,$00
+  GLYPH $0C,$18,$30,$30,$30,$18,$0C,$00
+  GLYPH $30,$18,$0C,$0C,$0C,$18,$30,$00
+  GLYPH $00,$24,$18,$7E,$18,$24,$00,$00
+  GLYPH $00,$18,$18,$7E,$18,$18,$00,$00
+  GLYPH $00,$00,$00,$00,$18,$18,$30,$00
+  GLYPH $00,$00,$00,$7E,$00,$00,$00,$00
+  GLYPH $00,$00,$00,$00,$00,$18,$18,$00
+  GLYPH $02,$04,$08,$10,$20,$40,$00,$00
+
+  GLYPH $3C,$66,$6E,$76,$66,$3C,$00,$00
+  GLYPH $18,$38,$18,$18,$18,$7E,$00,$00
+  GLYPH $3C,$66,$0C,$18,$30,$7E,$00,$00
+  GLYPH $3C,$66,$1C,$06,$66,$3C,$00,$00
+  GLYPH $0C,$1C,$3C,$6C,$7E,$0C,$00,$00
+  GLYPH $7E,$60,$7C,$06,$66,$3C,$00,$00
+  GLYPH $3C,$60,$7C,$66,$66,$3C,$00,$00
+  GLYPH $7E,$06,$0C,$18,$30,$30,$00,$00
+  GLYPH $3C,$66,$3C,$66,$66,$3C,$00,$00
+  GLYPH $3C,$66,$3E,$06,$0C,$38,$00,$00
+
+  GLYPH $00,$18,$18,$00,$18,$18,$00,$00
+  GLYPH $00,$18,$18,$00,$18,$18,$30,$00
+  GLYPH $06,$0C,$18,$30,$18,$0C,$06,$00
+  GLYPH $00,$00,$7E,$00,$7E,$00,$00,$00
+  GLYPH $60,$30,$18,$0C,$18,$30,$60,$00
+  GLYPH $3C,$66,$0C,$18,$00,$18,$00,$00
+  GLYPH $3C,$66,$6E,$6A,$6E,$60,$3C,$00
+
+  GLYPH $18,$3C,$66,$7E,$66,$66,$00,$00
+  GLYPH $7C,$66,$7C,$66,$66,$7C,$00,$00
+  GLYPH $3C,$66,$60,$60,$66,$3C,$00,$00
+  GLYPH $78,$6C,$66,$66,$6C,$78,$00,$00
+  GLYPH $7E,$60,$7C,$60,$60,$7E,$00,$00
+  GLYPH $7E,$60,$7C,$60,$60,$60,$00,$00
+  GLYPH $3C,$66,$60,$6E,$66,$3E,$00,$00
+  GLYPH $66,$66,$7E,$66,$66,$66,$00,$00
+  GLYPH $7E,$18,$18,$18,$18,$7E,$00,$00
+  GLYPH $1E,$06,$06,$66,$66,$3C,$00,$00
+  GLYPH $66,$6C,$78,$6C,$66,$66,$00,$00
+  GLYPH $60,$60,$60,$60,$60,$7E,$00,$00
+  GLYPH $63,$77,$7F,$6B,$63,$63,$00,$00
+  GLYPH $66,$76,$7E,$6E,$66,$66,$00,$00
+  GLYPH $3C,$66,$66,$66,$66,$3C,$00,$00
+  GLYPH $7C,$66,$7C,$60,$60,$60,$00,$00
+  GLYPH $3C,$66,$66,$6E,$3C,$0E,$00,$00
+  GLYPH $7C,$66,$7C,$6C,$66,$66,$00,$00
+  GLYPH $3C,$60,$3C,$06,$66,$3C,$00,$00
+  GLYPH $7E,$18,$18,$18,$18,$18,$00,$00
+  GLYPH $66,$66,$66,$66,$66,$3C,$00,$00
+  GLYPH $66,$66,$66,$3C,$3C,$18,$00,$00
+  GLYPH $63,$63,$6B,$7F,$77,$63,$00,$00
+  GLYPH $66,$3C,$18,$3C,$66,$66,$00,$00
+  GLYPH $66,$66,$3C,$18,$18,$18,$00,$00
+  GLYPH $7E,$0C,$18,$30,$60,$7E,$00,$00
+
+  GLYPH $3C,$30,$30,$30,$30,$3C,$00,$00
+  GLYPH $40,$20,$10,$08,$04,$02,$00,$00
+  GLYPH $3C,$0C,$0C,$0C,$0C,$3C,$00,$00
+  GLYPH $18,$3C,$66,$00,$00,$00,$00,$00
+  GLYPH $00,$00,$00,$00,$00,$00,$7E,$00
+
+  .res $2000 - ($60 * 16)
