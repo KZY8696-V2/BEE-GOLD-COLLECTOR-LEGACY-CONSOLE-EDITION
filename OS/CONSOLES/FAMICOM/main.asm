@@ -1,5 +1,5 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR - 60-PIN FAMICOM / CLONE (SEPARATE SOURCE)
+; BEE GOLD COLLECTOR - 60-PIN FAMICOM / CLONE (FULL SOURCE)
 ; Build: ca65 bee_gold_60pin_fc.asm -o fc60.o && ld65 fc60.o -C nrom.cfg -o BeeGold_60Pin.fc
 ; ============================================================================
 
@@ -42,8 +42,7 @@ bee2_alive:      .res 1
 bee2_lives:      .res 1
 bee2_meter:      .res 1
 
-timer_ticks:     .res 2
-regen_ticks:     .res 2  ; 300 frames = 5.0s -> +1 life
+regen_ticks:     .res 2  ; 300 frames = 5.0s -> +1 life (endless survival)
 anim_tick:       .res 1
 temp1:           .res 1
 temp2:           .res 1
@@ -78,7 +77,7 @@ oam_buf:         .res 256
 .segment "CODE"
 
 IS_ORIGINAL_COPY:
-  .byte $01
+  .byte $00              ; $00 = Patch slots active & visible
 
 PATCH_AUTHOR_SLOT:
   .byte "PATCHER SLOT: PATCH AUTHOR  "
@@ -94,11 +93,15 @@ STR_TITLE_1:
 STR_TITLE_2:
   .byte "LEGACY CONSOLE EDITION      "
 STR_VER:
-  .byte "VER 1.0-60P-FC              "
+  .byte "VER 1.2-60P-FC              "
 STR_PATTERN_YB:
   .byte "PATTERN: YELLOW-BLACK       "
 STR_PATTERN_BY:
   .byte "PATTERN: BLACK-YELLOW       "
+STR_RACE_YB:
+  .byte "RACE PAT: P1=YB  P2=BY      "
+STR_RACE_BY:
+  .byte "RACE PAT: P1=BY  P2=YB      "
 
 RESET:
   sei
@@ -171,10 +174,6 @@ MainLoop:
   beq @do_hud
   cmp #$04
   beq @do_go
-  cmp #$05
-  beq @do_pause
-  cmp #$06
-  beq @do_clrp
   jmp @loop_done
 
 @do_boot:
@@ -197,20 +196,9 @@ MainLoop:
   jmp @loop_done
 
 @do_go:
+  jsr HideAllSprites
   jsr PpuRenderOff
   jsr DrawGameOver
-  jsr PpuRenderOn
-  jmp @loop_done
-
-@do_pause:
-  jsr PpuRenderOff
-  jsr DrawPauseOverlay
-  jsr PpuRenderOn
-  jmp @loop_done
-
-@do_clrp:
-  jsr PpuRenderOff
-  jsr ClearPauseOverlay
   jsr PpuRenderOn
 
 @loop_done:
@@ -245,7 +233,9 @@ NMI:
 @st_boot:
   lda pad1_new
   and #%00010000
-  beq @nmi_end
+  bne @boot_to_menu
+  jmp @nmi_end
+@boot_to_menu:
   lda #$01
   sta game_state
   lda #$02
@@ -259,8 +249,7 @@ NMI:
   lda game_mode
   eor #$01
   sta game_mode
-  lda #$02
-  sta ppu_draw_req
+  jsr UpdateMenuDynamicRows
 @chk_pat:
   lda pad1_new
   and #%10000000
@@ -268,12 +257,15 @@ NMI:
   lda bee1_pattern
   eor #$01
   sta bee1_pattern
-  lda #$02
-  sta ppu_draw_req
+  eor #$01
+  sta bee2_pattern
+  jsr UpdateMenuDynamicRows
 @chk_start:
   lda pad1_new
   and #%00010000
-  beq @nmi_end
+  bne @do_start_game
+  jmp @nmi_end
+@do_start_game:
   jsr StartNewGame
   jmp @nmi_end
 
@@ -285,12 +277,10 @@ NMI:
   sta game_state
   lda #$00
   sta pause_sel
-  lda #$05
-  sta ppu_draw_req
+  jsr DrawPauseOverlay
   jmp @nmi_end
 
 @run_play:
-  jsr UpdateTimer
   jsr UpdateLifeRegen
   lda game_state
   cmp #$02
@@ -317,12 +307,13 @@ NMI:
   lda pause_sel
   eor #$01
   sta pause_sel
-  lda #$05
-  sta ppu_draw_req
+  jsr DrawPauseOverlay
 @chk_p_ok:
   lda pad1_new
   and #%00010000
-  beq @nmi_end
+  bne @pause_confirm
+  jmp @nmi_end
+@pause_confirm:
   lda pause_sel
   beq @do_resume
   lda #$01
@@ -334,14 +325,15 @@ NMI:
 @do_resume:
   lda #$02
   sta game_state
-  lda #$06
-  sta ppu_draw_req
+  jsr ClearPauseOverlay
   jmp @nmi_end
 
 @st_gameover:
   lda pad1_new
   and #%00010000
-  beq @nmi_end
+  bne @go_to_menu
+  jmp @nmi_end
+@go_to_menu:
   lda #$01
   sta game_state
   jsr HideAllSprites
@@ -349,10 +341,7 @@ NMI:
   sta ppu_draw_req
 
 @nmi_end:
-  lda $2002
-  lda #$00
-  sta $2005
-  sta $2005
+  jsr ResetScrollZero
   lda #$01
   sta nmi_ready
   pla
@@ -362,16 +351,22 @@ NMI:
   pla
   rti
 
+ResetScrollZero:
+  lda $2002
+  lda #$00
+  sta $2005
+  sta $2005
+  lda #%10001000
+  sta $2000
+  rts
+
 PpuRenderOff:
   lda #$00
   sta $2001
   rts
 
 PpuRenderOn:
-  lda $2002
-  lda #$00
-  sta $2005
-  sta $2005
+  jsr ResetScrollZero
   lda #%00011110
   sta $2001
   rts
@@ -437,10 +432,6 @@ StartNewGame:
   lda #$00
   sta bee2_alive
   sta bee2_lives
-  lda #<900
-  sta timer_ticks
-  lda #>900
-  sta timer_ticks+1
   jmp @init_ent
 
 @setup_race:
@@ -461,16 +452,10 @@ StartNewGame:
   and #$01
   sta p1_is_p1
 
-  jsr NextRNG
-  and #$01
-  sta bee1_pattern
+  ; Keep menu-selected bee1_pattern; P2 automatically gets opposite pattern
+  lda bee1_pattern
   eor #$01
   sta bee2_pattern
-
-  lda #<1050
-  sta timer_ticks
-  lda #>1050
-  sta timer_ticks+1
 
 @init_ent:
   ldx #$03
@@ -554,22 +539,6 @@ SpawnFly:
   clc
   adc #$01
   sta fly_spd, x
-  rts
-
-UpdateTimer:
-  lda timer_ticks
-  bne @dec_lo
-  lda timer_ticks+1
-  beq @time_expired
-  dec timer_ticks+1
-@dec_lo:
-  dec timer_ticks
-  rts
-@time_expired:
-  lda #$04
-  sta game_state
-  lda #$04
-  sta ppu_draw_req
   rts
 
 UpdateBees:
@@ -888,6 +857,11 @@ AwardBee1:
   lda p1_score_hi
   adc #$00
   sta p1_score_hi
+  bcc @p1_no_cap
+  lda #$FF
+  sta p1_score_lo
+  sta p1_score_hi
+@p1_no_cap:
 
   jsr AddToAllTimeAndHigh1
 
@@ -920,6 +894,11 @@ AwardBee2:
   lda p2_score_hi
   adc #$00
   sta p2_score_hi
+  bcc @p2_no_cap
+  lda #$FF
+  sta p2_score_lo
+  sta p2_score_hi
+@p2_no_cap:
 
   jsr AddToAllTimeAndHigh2
 
@@ -948,6 +927,11 @@ AddToAllTimeAndHigh1:
   lda alltime_hi
   adc #$00
   sta alltime_hi
+  bcc @at1_ok
+  lda #$FF
+  sta alltime_lo
+  sta alltime_hi
+@at1_ok:
 
   lda p1_score_hi
   cmp high_score_hi
@@ -972,6 +956,11 @@ AddToAllTimeAndHigh2:
   lda alltime_hi
   adc #$00
   sta alltime_hi
+  bcc @at2_ok
+  lda #$FF
+  sta alltime_lo
+  sta alltime_hi
+@at2_ok:
 
   lda p2_score_hi
   cmp high_score_hi
@@ -1002,6 +991,7 @@ HitBee1:
   sta game_state
   lda #$04
   sta ppu_draw_req
+  jsr HideAllSprites
 @r:
   rts
 
@@ -1019,6 +1009,7 @@ HitBee2:
   sta game_state
   lda #$04
   sta ppu_draw_req
+  jsr HideAllSprites
 @r:
   rts
 
@@ -1314,6 +1305,79 @@ DrawBootScreen:
   bne @b6
   rts
 
+UpdateMenuDynamicRows:
+  ldx #13
+  ldy #2
+  jsr SetPPUAddr
+  lda game_mode
+  bne @show_race
+  ldx #$00
+@mn2:
+  lda LblModeNorm, x
+  sta $2007
+  inx
+  cpx #28
+  bne @mn2
+  jmp @mp
+@show_race:
+  ldx #$00
+@mr:
+  lda LblModeRace, x
+  sta $2007
+  inx
+  cpx #28
+  bne @mr
+
+@mp:
+  ldx #15
+  ldy #2
+  jsr SetPPUAddr
+  lda game_mode
+  bne @mp_race
+  lda bee1_pattern
+  bne @show_by
+  ldx #$00
+@pyb2:
+  lda STR_PATTERN_YB, x
+  sta $2007
+  inx
+  cpx #28
+  bne @pyb2
+  jmp @done_dyn
+@show_by:
+  ldx #$00
+@pby:
+  lda STR_PATTERN_BY, x
+  sta $2007
+  inx
+  cpx #28
+  bne @pby
+  jmp @done_dyn
+
+@mp_race:
+  lda bee1_pattern
+  bne @show_rby
+  ldx #$00
+@ryb:
+  lda STR_RACE_YB, x
+  sta $2007
+  inx
+  cpx #28
+  bne @ryb
+  jmp @done_dyn
+@show_rby:
+  ldx #$00
+@rby:
+  lda STR_RACE_BY, x
+  sta $2007
+  inx
+  cpx #28
+  bne @rby
+
+@done_dyn:
+  jsr ResetScrollZero
+  rts
+
 DrawMainMenu:
   jsr ClearNametable
   ldx #1
@@ -1381,52 +1445,8 @@ DrawMainMenu:
   sta val_hi
   jsr PrintDec16
 
-  ldx #13
-  ldy #2
-  jsr SetPPUAddr
-  lda game_mode
-  bne @show_race
-  ldx #$00
-@mn2:
-  lda LblModeNorm, x
-  sta $2007
-  inx
-  cpx #28
-  bne @mn2
-  jmp @mp
-@show_race:
-  ldx #$00
-@mr:
-  lda LblModeRace, x
-  sta $2007
-  inx
-  cpx #28
-  bne @mr
+  jsr UpdateMenuDynamicRows
 
-@mp:
-  ldx #15
-  ldy #2
-  jsr SetPPUAddr
-  lda bee1_pattern
-  bne @show_by
-  ldx #$00
-@pyb2:
-  lda STR_PATTERN_YB, x
-  sta $2007
-  inx
-  cpx #28
-  bne @pyb2
-  jmp @mlic
-@show_by:
-  ldx #$00
-@pby:
-  lda STR_PATTERN_BY, x
-  sta $2007
-  inx
-  cpx #28
-  bne @pby
-
-@mlic:
   lda IS_ORIGINAL_COPY
   bne @skip_menu_user
   ldx #18
@@ -1471,13 +1491,24 @@ DrawHudBase:
   ldx #2
   ldy #1
   jsr SetPPUAddr
+  lda bee1_pattern
+  bne @h2_by
   ldx #$00
-@h2:
-  lda STR_PATTERN_YB, x
+@h2_yb:
+  lda STR_RACE_YB, x
   sta $2007
   inx
   cpx #28
-  bne @h2
+  bne @h2_yb
+  jmp @done
+@h2_by:
+  ldx #$00
+@h2_byl:
+  lda STR_RACE_BY, x
+  sta $2007
+  inx
+  cpx #28
+  bne @h2_byl
 @done:
   rts
 
@@ -1492,26 +1523,21 @@ UpdateLiveHud:
   jsr PrintDec16
 
   ldx #1
-  ldy #13
+  ldy #16
   jsr SetPPUAddr
   lda bee1_lives
+  cmp #10
+  bcc @l1_ok
+  lda #9
+@l1_ok:
   clc
   adc #'0'
   sta $2007
 
   ldx #1
-  ldy #17
+  ldy #24
   jsr SetPPUAddr
   jsr CalcRegenSeconds
-  sta val_lo
-  lda #$00
-  sta val_hi
-  jsr PrintDec2
-
-  ldx #1
-  ldy #22
-  jsr SetPPUAddr
-  jsr CalcSeconds
   sta val_lo
   lda #$00
   sta val_hi
@@ -1529,6 +1555,10 @@ UpdateLiveHud:
   lda #':'
   sta $2007
   lda bee2_lives
+  cmp #10
+  bcc @l2_ok
+  lda #9
+@l2_ok:
   clc
   adc #'0'
   sta $2007
@@ -1540,6 +1570,7 @@ UpdateLiveHud:
   sta val_hi
   jsr PrintDec16
 @end_hud:
+  jsr ResetScrollZero
   rts
 
 CalcRegenSeconds:
@@ -1562,29 +1593,6 @@ CalcRegenSeconds:
   inx
   jmp @sub60_r
 @done_sr:
-  txa
-  rts
-
-CalcSeconds:
-  lda timer_ticks
-  sta temp1
-  lda timer_ticks+1
-  sta temp2
-  ldx #$00
-@sub60:
-  lda temp1
-  sec
-  sbc #60
-  sta temp3
-  lda temp2
-  sbc #$00
-  bcc @done_s
-  sta temp2
-  lda temp3
-  sta temp1
-  inx
-  jmp @sub60
-@done_s:
   txa
   rts
 
@@ -1693,6 +1701,7 @@ DrawPauseOverlay:
   inx
   cpx #28
   bne @p1
+  jsr ResetScrollZero
   rts
 @p_menu:
   ldx #$00
@@ -1702,6 +1711,7 @@ DrawPauseOverlay:
   inx
   cpx #28
   bne @p2
+  jsr ResetScrollZero
   rts
 
 ClearPauseOverlay:
@@ -1714,6 +1724,7 @@ ClearPauseOverlay:
   sta $2007
   dex
   bne @cp
+  jsr ResetScrollZero
   rts
 
 DrawGameOver:
@@ -1824,11 +1835,11 @@ LblHighScore:
 LblAllTime:
   .byte "ALL-TIME SUM:  "
 LblModeNorm:
-  .byte "MODE: NORMAL 15.0S - SOLO   "
+  .byte "MODE: ENDLESS SURVIVAL - 1P "
 LblModeRace:
-  .byte "MODE: BEE RACE 17.5S - 2P   "
+  .byte "MODE: ENDLESS BEE RACE - 2P "
 HudLine1:
-  .byte "SCR:00000 L:3 R:05 T:15     "
+  .byte "SCR:00000  LIFE:3  NEXT:+05S"
 PauseOptResume:
   .byte "[RESUME]  MAIN MENU         "
 PauseOptMenu:
