@@ -1,25 +1,22 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR LEGACY CONSOLE EDITION - VERSION: 1.0LCE-NES
-; Target: Nintendo Entertainment System (NROM / Mapper 0)
-; Build:
-;   ca65 bee_gold_nes.asm -o bee_gold_nes.o
-;   ld65 bee_gold_nes.o -C nrom.cfg -o BeeGold_1.0LCE-NES.nes
+; BEE GOLD COLLECTOR - 72-PIN NES (SEPARATE SOURCE)
+; Build: ca65 bee_gold_72pin_nes.asm -o nes72.o && ld65 nes72.o -C nrom.cfg -o BeeGold_72Pin.nes
 ; ============================================================================
 
 .segment "HEADER"
   .byte "NES", $1A
   .byte $02              ; 32KB PRG-ROM
   .byte $01              ; 8KB CHR-ROM
-  .byte $01              ; Vertical mirroring, Mapper 0
+  .byte $01              ; Vertical mirroring (72-pin NES)
   .byte $00
   .byte $00, $00, $00, $00, $00, $00, $00
 
 .segment "ZEROPAGE"
-game_state:      .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
-game_mode:       .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
-pause_sel:       .res 1  ; 0=Resume, 1=Main Menu
+game_state:      .res 1
+game_mode:       .res 1
+pause_sel:       .res 1
 nmi_ready:       .res 1
-ppu_draw_req:    .res 1  ; 1=Boot, 2=Menu, 3=HudBase, 4=GameOver, 5=Pause, 6=ClearPause
+ppu_draw_req:    .res 1
 
 pad1:            .res 1
 pad1_prev:       .res 1
@@ -45,8 +42,8 @@ bee2_alive:      .res 1
 bee2_lives:      .res 1
 bee2_meter:      .res 1
 
-timer_ticks:     .res 2  ; 15.0s = 900 frames, 17.5s = 1050 frames (60Hz NTSC)
-regen_ticks:     .res 2  ; 5.0s = 300 frames -> grants +1 life when reaching 0
+timer_ticks:     .res 2
+regen_ticks:     .res 2  ; 300 frames = 5.0s -> +1 life
 anim_tick:       .res 1
 temp1:           .res 1
 temp2:           .res 1
@@ -96,8 +93,8 @@ STR_TITLE_1:
   .byte "BEE GOLD COLLECTOR          "
 STR_TITLE_2:
   .byte "LEGACY CONSOLE EDITION      "
-STR_VER_NES:
-  .byte "VER 1.0LCE-NES              "
+STR_VER:
+  .byte "VER 1.0-72P-NES             "
 STR_PATTERN_YB:
   .byte "PATTERN: YELLOW-BLACK       "
 STR_PATTERN_BY:
@@ -297,7 +294,9 @@ NMI:
   jsr UpdateLifeRegen
   lda game_state
   cmp #$02
-  bne @nmi_end
+  beq @play_active
+  jmp @nmi_end
+@play_active:
   jsr UpdateBees
   jsr UpdateItems
   jsr UpdateFlies
@@ -305,7 +304,9 @@ NMI:
   jsr RenderSprites
   lda anim_tick
   and #$07
-  bne @nmi_end
+  beq @upd_hud
+  jmp @nmi_end
+@upd_hud:
   jsr UpdateLiveHud
   jmp @nmi_end
 
@@ -766,7 +767,9 @@ UpdateFlies:
 
 CheckCollisions:
   lda bee1_alive
-  beq @chk_b2
+  bne @do_col1
+  jmp @chk_b2
+@do_col1:
   lda bee1_x
   sta temp2
   lda bee1_y
@@ -818,7 +821,9 @@ CheckCollisions:
 
 @chk_b2:
   lda bee2_alive
-  beq @col_end
+  bne @do_col2
+  jmp @col_end
+@do_col2:
   lda bee2_x
   sta temp2
   lda bee2_y
@@ -1291,7 +1296,7 @@ DrawBootScreen:
   jsr SetPPUAddr
   ldx #$00
 @b5:
-  lda STR_VER_NES, x
+  lda STR_VER, x
   sta $2007
   inx
   cpx #28
@@ -1448,7 +1453,6 @@ DrawMainMenu:
   bne @mh
   rts
 
-; Top HUD row (row 1): score, lives (L:), life regen timer (R:), game timer (T:)
 DrawHudBase:
   jsr ClearNametable
   ldx #1
@@ -1478,7 +1482,6 @@ DrawHudBase:
   rts
 
 UpdateLiveHud:
-  ; P1 score at row 1, col 5
   ldx #1
   ldy #5
   jsr SetPPUAddr
@@ -1488,7 +1491,6 @@ UpdateLiveHud:
   sta val_hi
   jsr PrintDec16
 
-  ; P1 lives at row 1, col 13
   ldx #1
   ldy #13
   jsr SetPPUAddr
@@ -1497,7 +1499,6 @@ UpdateLiveHud:
   adc #'0'
   sta $2007
 
-  ; Life regen seconds at row 1, col 17
   ldx #1
   ldy #17
   jsr SetPPUAddr
@@ -1507,7 +1508,6 @@ UpdateLiveHud:
   sta val_hi
   jsr PrintDec2
 
-  ; Round timer seconds at row 1, col 22
   ldx #1
   ldy #22
   jsr SetPPUAddr
