@@ -15,11 +15,11 @@
   .byte $00, $00, $00, $00, $00, $00, $00
 
 .segment "ZEROPAGE"
-fc_state:        .res 1  ; 0=Boot, 1=Menu, 2=Play, 3=Pause, 4=GameOver
-fc_mode:         .res 1  ; 0=Normal (15.0s), 1=BeeRace (17.5s, 2P auto)
-fc_pause_sel:    .res 1  ; 0=Resume, 1=Main Menu
+fc_state:        .res 1
+fc_mode:         .res 1
+fc_pause_sel:    .res 1
 fc_nmi_ready:    .res 1
-fc_draw_req:     .res 1  ; 1=Boot, 2=Menu, 3=HudBase, 4=GameOver, 5=Pause, 6=ClearPause
+fc_draw_req:     .res 1
 
 fc_pad1:         .res 1
 fc_pad1_prev:    .res 1
@@ -46,6 +46,7 @@ fc_b2_lives:     .res 1
 fc_b2_meter:     .res 1
 
 fc_timer:        .res 2
+fc_regen_ticks:  .res 2  ; 300 frames = 5.0s -> grants +1 life
 fc_anim:         .res 1
 fc_t1:           .res 1
 fc_t2:           .res 1
@@ -79,11 +80,9 @@ fc_oam:          .res 256
 
 .segment "CODE"
 
-; 1 = Original copy (hides patcher and user slots), 0 = Displays patcher and user slots
 FC_IS_ORIGINAL_COPY:
   .byte $01
 
-; All screen strings are <= 28 chars so starting column <= 4 never wraps past 32 cols
 FC_PATCH_AUTHOR:
   .byte "PATCHER SLOT: PATCH AUTHOR  "
 FC_PATCH_USER:
@@ -295,6 +294,7 @@ NMI:
 
 @run:
   jsr FC_UpdateTimer
+  jsr FC_UpdateLifeRegen
   lda fc_state
   cmp #$02
   bne @exit
@@ -375,6 +375,40 @@ FC_PpuOn:
   sta $2001
   rts
 
+FC_ResetLifeRegen:
+  lda #<300
+  sta fc_regen_ticks
+  lda #>300
+  sta fc_regen_ticks+1
+  rts
+
+FC_UpdateLifeRegen:
+  lda fc_regen_ticks
+  bne @dec_r
+  lda fc_regen_ticks+1
+  beq @give_life
+  dec fc_regen_ticks+1
+@dec_r:
+  dec fc_regen_ticks
+  rts
+@give_life:
+  lda fc_b1_alive
+  beq @chk_b2
+  lda fc_b1_lives
+  cmp #9
+  bcs @chk_b2
+  inc fc_b1_lives
+@chk_b2:
+  lda fc_b2_alive
+  beq @reset_r
+  lda fc_b2_lives
+  cmp #9
+  bcs @reset_r
+  inc fc_b2_lives
+@reset_r:
+  jsr FC_ResetLifeRegen
+  rts
+
 FC_StartGame:
   lda #$02
   sta fc_state
@@ -385,6 +419,7 @@ FC_StartGame:
   sta fc_p2_score_hi
   sta fc_b1_meter
   sta fc_b2_meter
+  jsr FC_ResetLifeRegen
 
   lda #$03
   sta fc_b1_lives
@@ -538,8 +573,10 @@ FC_UpdateTimer:
 
 FC_UpdateBees:
   lda fc_b1_alive
-  beq @b2
+  bne @do_b1
+  jmp @b2
 
+@do_b1:
   lda fc_mode
   beq @p1_1
   lda fc_p1_random
@@ -605,8 +642,10 @@ FC_UpdateBees:
 
 @b2:
   lda fc_b2_alive
-  beq @done
+  bne @do_b2
+  jmp @done
 
+@do_b2:
   lda fc_p1_random
   bne @p2_2
   lda fc_pad1
@@ -875,6 +914,10 @@ FC_AddB1:
   lda fc_b1_lives
   clc
   adc #$02
+  cmp #10
+  bcc @st_l1
+  lda #9
+@st_l1:
   sta fc_b1_lives
 @r:
   rts
@@ -922,6 +965,10 @@ FC_AddB2:
   lda fc_b2_lives
   clc
   adc #$02
+  cmp #10
+  bcc @st_l2
+  lda #9
+@st_l2:
   sta fc_b2_lives
 @r:
   rts
@@ -1323,16 +1370,7 @@ FC_DrawMenu:
   ldy #2
   jsr FC_AddrXY
   lda fc_mode
-  beq @mn
-  ldx #$00
-@mr:
-  lda FC_LblRace, x
-  sta $2007
-  inx
-  cpx #28
-  bne @mr
-  jmp @mp
-@mn:
+  bne @show_race
   ldx #$00
 @mn2:
   lda FC_LblNorm, x
@@ -1340,22 +1378,22 @@ FC_DrawMenu:
   inx
   cpx #28
   bne @mn2
+  jmp @mp
+@show_race:
+  ldx #$00
+@mr:
+  lda FC_LblRace, x
+  sta $2007
+  inx
+  cpx #28
+  bne @mr
 
 @mp:
   ldx #15
   ldy #2
   jsr FC_AddrXY
   lda fc_bee1_pat
-  beq @pyb
-  ldx #$00
-@pby:
-  lda FC_STR_PAT_BY, x
-  sta $2007
-  inx
-  cpx #28
-  bne @pby
-  jmp @ml
-@pyb:
+  bne @show_by
   ldx #$00
 @pyb2:
   lda FC_STR_PAT_YB, x
@@ -1363,6 +1401,15 @@ FC_DrawMenu:
   inx
   cpx #28
   bne @pyb2
+  jmp @ml
+@show_by:
+  ldx #$00
+@pby:
+  lda FC_STR_PAT_BY, x
+  sta $2007
+  inx
+  cpx #28
+  bne @pby
 
 @ml:
   lda FC_IS_ORIGINAL_COPY
@@ -1430,7 +1477,7 @@ FC_UpdateLiveHud:
   jsr FC_PrintDec16
 
   ldx #1
-  ldy #15
+  ldy #13
   jsr FC_AddrXY
   lda fc_b1_lives
   clc
@@ -1438,7 +1485,16 @@ FC_UpdateLiveHud:
   sta $2007
 
   ldx #1
-  ldy #21
+  ldy #17
+  jsr FC_AddrXY
+  jsr FC_CalcRegenSec
+  sta fc_val_lo
+  lda #$00
+  sta fc_val_hi
+  jsr FC_PrintDec2
+
+  ldx #1
+  ldy #22
   jsr FC_AddrXY
   jsr FC_CalcSec
   sta fc_val_lo
@@ -1449,7 +1505,7 @@ FC_UpdateLiveHud:
   lda fc_mode
   beq @end_fc_hud
   ldx #2
-  ldy #15
+  ldy #14
   jsr FC_AddrXY
   lda #'P'
   sta $2007
@@ -1469,6 +1525,29 @@ FC_UpdateLiveHud:
   sta fc_val_hi
   jsr FC_PrintDec16
 @end_fc_hud:
+  rts
+
+FC_CalcRegenSec:
+  lda fc_regen_ticks
+  sta fc_t1
+  lda fc_regen_ticks+1
+  sta fc_t2
+  ldx #$00
+@sub60_r:
+  lda fc_t1
+  sec
+  sbc #60
+  sta fc_t3
+  lda fc_t2
+  sbc #$00
+  bcc @done_sr
+  sta fc_t2
+  lda fc_t3
+  sta fc_t1
+  inx
+  jmp @sub60_r
+@done_sr:
+  txa
   rts
 
 FC_CalcSec:
@@ -1734,7 +1813,7 @@ FC_LblNorm:
 FC_LblRace:
   .byte "MODE: BEE RACE 17.5S - 2P   "
 FC_HudLine1:
-  .byte "SCR:00000 L:3 T:15S          "
+  .byte "SCR:00000 L:3 R:05 T:15     "
 FC_PauseResume:
   .byte "[RESUME]  MAIN MENU         "
 FC_PauseMenu:
@@ -1753,7 +1832,6 @@ FC_StrHelp:
 
 .segment "CHARS"
   .res 16
-  ; $01-$04 Cartoon bee tiles
   .byte %00010000, %00100000, %01001100, %00010010, %00010010, %00001100, %00000000, %00000000
   .byte %00010000, %00100000, %01001100, %00011110, %00011110, %00001100, %00000000, %00000000
   .byte %00001000, %00000100, %00110010, %01001000, %01001000, %00110000, %00000000, %00000000
@@ -1763,7 +1841,6 @@ FC_StrHelp:
   .byte %01110000, %01111000, %01111100, %01111000, %01110000, %00000000, %00000000, %00000000
   .byte %01010000, %01111000, %01011100, %01111000, %01010000, %00000000, %00000000, %00000000
 
-  ; $05-$09 Loot tiles
   .byte %00111100, %01111110, %01100110, %01100110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01111110, %01111110, %01111110, %00111100, %00000000, %00000000
   .byte %00111100, %01111110, %01110110, %01100110, %01111110, %00111100, %00000000, %00000000
@@ -1775,7 +1852,6 @@ FC_StrHelp:
   .byte %00011000, %00111100, %01111110, %11111111, %01111110, %00111100, %00011000, %00000000
   .byte %00011000, %00111100, %01100110, %11000011, %01100110, %00111100, %00011000, %00000000
 
-  ; $0A-$0D Realistic 16x16 housefly tiles
   .byte %00000000, %00010000, %00111100, %01111110, %01111110, %00111111, %00001111, %00010011
   .byte %00000000, %00000000, %00111100, %01101110, %01101110, %00111100, %00000000, %00000000
   .byte %00000000, %01111100, %10010010, %10101001, %11010101, %11111110, %01111100, %00000000
