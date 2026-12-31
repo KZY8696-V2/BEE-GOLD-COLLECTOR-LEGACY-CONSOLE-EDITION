@@ -1,0 +1,41 @@
+name: Build Famicom ROM
+
+on:
+  push:
+    paths:
+      - 'OS/CONSOLES/FAMICOM/**'
+      - '.github/workflows/build-famicom.yml'
+  workflow_dispatch:
+
+jobs:
+  famicom-60pin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install cc65
+        run: sudo apt-get update && sudo apt-get install -y cc65
+
+      - name: Build 60-Pin Famicom / Clone (.fc and .nes)
+        run: |
+          ca65 -DFAMICOM main.asm -o fc60.o
+          ld65 fc60.o -C nrom.cfg -o BeeGold_60Pin_FC.fc
+          cp BeeGold_60Pin_FC.fc BeeGold_60Pin_FC.nes
+          rm -f fc60.o
+          ls -lh BeeGold_60Pin_FC.fc BeeGold_60Pin_FC.nes
+
+      - name: Upload 60-Pin ROMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: roms-60pin
+          path: |
+            BeeGold_60Pin_FC.fc
+            BeeGold_60Pin_FC.nes
+
+
+      - name: Upload Famicom ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeeGold-Famicom-ROM
+          path: OS/CONSOLES/FAMICOM/BeeGold_1.0-LCE-FC.nes
