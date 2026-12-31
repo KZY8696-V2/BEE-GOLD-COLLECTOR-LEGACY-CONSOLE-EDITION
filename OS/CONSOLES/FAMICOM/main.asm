@@ -1,106 +1,103 @@
 ; ============================================================================
-; BEE GOLD COLLECTOR LEGACY CONSOLE EDITION - VERSION: 1.0-LCE-FC
-; Target: Family Computer / Famicom (NROM / Mapper 0)
-; Build:
-;   ca65 bee_gold_famicom.asm -o bee_gold_famicom.o
-;   ld65 bee_gold_famicom.o -C nrom.cfg -o BeeGold_1.0-LCE-FC.nes
+; BEE GOLD COLLECTOR - 60-PIN FAMICOM / CLONE (SEPARATE SOURCE)
+; Build: ca65 bee_gold_60pin_fc.asm -o fc60.o && ld65 fc60.o -C nrom.cfg -o BeeGold_60Pin.fc
 ; ============================================================================
 
 .segment "HEADER"
   .byte "NES", $1A
   .byte $02              ; 32KB PRG-ROM
   .byte $01              ; 8KB CHR-ROM
-  .byte $00              ; Horizontal mirroring (Famicom), Mapper 0
+  .byte $00              ; Horizontal mirroring (60-pin Famicom / clone)
   .byte $00
   .byte $00, $00, $00, $00, $00, $00, $00
 
 .segment "ZEROPAGE"
-fc_state:        .res 1
-fc_mode:         .res 1
-fc_pause_sel:    .res 1
-fc_nmi_ready:    .res 1
-fc_draw_req:     .res 1
+game_state:      .res 1
+game_mode:       .res 1
+pause_sel:       .res 1
+nmi_ready:       .res 1
+ppu_draw_req:    .res 1
 
-fc_pad1:         .res 1
-fc_pad1_prev:    .res 1
-fc_pad1_new:     .res 1
-fc_pad2:         .res 1
-fc_pad2_prev:    .res 1
-fc_pad2_new:     .res 1
+pad1:            .res 1
+pad1_prev:       .res 1
+pad1_new:        .res 1
+pad2:            .res 1
+pad2_prev:       .res 1
+pad2_new:        .res 1
 
-fc_rng:          .res 2
-fc_p1_random:    .res 1
-fc_bee1_pat:     .res 1
-fc_bee2_pat:     .res 1
+rng_seed:        .res 2
+p1_is_p1:        .res 1
+bee1_pattern:    .res 1
+bee2_pattern:    .res 1
 
-fc_b1_x:         .res 1
-fc_b1_y:         .res 1
-fc_b1_alive:     .res 1
-fc_b1_lives:     .res 1
-fc_b1_meter:     .res 1
+bee1_x:          .res 1
+bee1_y:          .res 1
+bee1_alive:      .res 1
+bee1_lives:      .res 1
+bee1_meter:      .res 1
 
-fc_b2_x:         .res 1
-fc_b2_y:         .res 1
-fc_b2_alive:     .res 1
-fc_b2_lives:     .res 1
-fc_b2_meter:     .res 1
+bee2_x:          .res 1
+bee2_y:          .res 1
+bee2_alive:      .res 1
+bee2_lives:      .res 1
+bee2_meter:      .res 1
 
-fc_timer:        .res 2
-fc_regen_ticks:  .res 2  ; 300 frames = 5.0s -> grants +1 life
-fc_anim:         .res 1
-fc_t1:           .res 1
-fc_t2:           .res 1
-fc_t3:           .res 1
+timer_ticks:     .res 2
+regen_ticks:     .res 2  ; 300 frames = 5.0s -> +1 life
+anim_tick:       .res 1
+temp1:           .res 1
+temp2:           .res 1
+temp3:           .res 1
 
-fc_p1_score_lo:  .res 1
-fc_p1_score_hi:  .res 1
-fc_p2_score_lo:  .res 1
-fc_p2_score_hi:  .res 1
-fc_high_lo:      .res 1
-fc_high_hi:      .res 1
-fc_alltime_lo:   .res 1
-fc_alltime_hi:   .res 1
+p1_score_lo:     .res 1
+p1_score_hi:     .res 1
+p2_score_lo:     .res 1
+p2_score_hi:     .res 1
+high_score_lo:   .res 1
+high_score_hi:   .res 1
+alltime_lo:      .res 1
+alltime_hi:      .res 1
 
-fc_dec_buf:      .res 5
-fc_val_lo:       .res 1
-fc_val_hi:       .res 1
+dec_buf:         .res 5
+val_lo:          .res 1
+val_hi:          .res 1
 
-fc_item_act:     .res 4
-fc_item_x:       .res 4
-fc_item_y:       .res 4
-fc_item_kind:    .res 4
+item_active:     .res 4
+item_x:          .res 4
+item_y:          .res 4
+item_type:       .res 4
 
-fc_fly_act:      .res 3
-fc_fly_x:        .res 3
-fc_fly_y:        .res 3
-fc_fly_spd:      .res 3
+fly_active:      .res 3
+fly_x:           .res 3
+fly_y:           .res 3
+fly_spd:         .res 3
 
 .segment "OAM"
-fc_oam:          .res 256
+oam_buf:         .res 256
 
 .segment "CODE"
 
-FC_IS_ORIGINAL_COPY:
+IS_ORIGINAL_COPY:
   .byte $01
 
-FC_PATCH_AUTHOR:
+PATCH_AUTHOR_SLOT:
   .byte "PATCHER SLOT: PATCH AUTHOR  "
-FC_PATCH_USER:
+PATCH_USER_SLOT:
   .byte "USER SLOT: PATCHED USER     "
 
-FC_STR_ORIG:
+STR_ORIGINAL_COPY:
   .byte "ORIGINAL COPY - RETAIL ROM  "
-FC_STR_KGAMER:
+STR_KGAMER:
   .byte "KGAMER GAMES - PUBLISHER    "
-FC_STR_TITLE_1:
+STR_TITLE_1:
   .byte "BEE GOLD COLLECTOR          "
-FC_STR_TITLE_2:
+STR_TITLE_2:
   .byte "LEGACY CONSOLE EDITION      "
-FC_STR_VER:
-  .byte "VER 1.0-LCE-FC              "
-FC_STR_PAT_YB:
+STR_VER:
+  .byte "VER 1.0-60P-FC              "
+STR_PATTERN_YB:
   .byte "PATTERN: YELLOW-BLACK       "
-FC_STR_PAT_BY:
+STR_PATTERN_BY:
   .byte "PATTERN: BLACK-YELLOW       "
 
 RESET:
@@ -119,7 +116,7 @@ RESET:
   bpl @wb1
 
   lda #$00
-@clr:
+@clrmem:
   sta $0000, x
   sta $0100, x
   sta $0300, x
@@ -128,44 +125,44 @@ RESET:
   sta $0600, x
   sta $0700, x
   inx
-  bne @clr
+  bne @clrmem
 
-  jsr FC_HideSprites
+  jsr HideAllSprites
 
 @wb2:
   bit $2002
   bpl @wb2
 
   lda #$C3
-  sta fc_rng
+  sta rng_seed
   lda #$79
-  sta fc_rng+1
+  sta rng_seed+1
   lda #$00
-  sta fc_bee1_pat
+  sta bee1_pattern
   lda #$01
-  sta fc_bee2_pat
+  sta bee2_pattern
 
-  jsr FC_PpuOff
-  jsr FC_LoadPalettes
-  jsr FC_DrawBoot
-  jsr FC_PpuOn
+  jsr PpuRenderOff
+  jsr LoadPalettes
+  jsr DrawBootScreen
+  jsr PpuRenderOn
 
   lda #%10001000
   sta $2000
 
-FC_Loop:
-  lda fc_nmi_ready
-  beq FC_Loop
+MainLoop:
+  lda nmi_ready
+  beq MainLoop
   lda #$00
-  sta fc_nmi_ready
+  sta nmi_ready
 
-  lda fc_draw_req
-  beq @loop_end
-  sta fc_t1
+  lda ppu_draw_req
+  beq @loop_done
+  sta temp1
   lda #$00
-  sta fc_draw_req
+  sta ppu_draw_req
 
-  lda fc_t1
+  lda temp1
   cmp #$01
   beq @do_boot
   cmp #$02
@@ -173,51 +170,51 @@ FC_Loop:
   cmp #$03
   beq @do_hud
   cmp #$04
-  beq @do_over
+  beq @do_go
   cmp #$05
   beq @do_pause
   cmp #$06
   beq @do_clrp
-  jmp @loop_end
+  jmp @loop_done
 
 @do_boot:
-  jsr FC_PpuOff
-  jsr FC_DrawBoot
-  jsr FC_PpuOn
-  jmp @loop_end
+  jsr PpuRenderOff
+  jsr DrawBootScreen
+  jsr PpuRenderOn
+  jmp @loop_done
 
 @do_menu:
-  jsr FC_PpuOff
-  jsr FC_DrawMenu
-  jsr FC_PpuOn
-  jmp @loop_end
+  jsr PpuRenderOff
+  jsr DrawMainMenu
+  jsr PpuRenderOn
+  jmp @loop_done
 
 @do_hud:
-  jsr FC_PpuOff
-  jsr FC_DrawHudBase
-  jsr FC_UpdateLiveHud
-  jsr FC_PpuOn
-  jmp @loop_end
+  jsr PpuRenderOff
+  jsr DrawHudBase
+  jsr UpdateLiveHud
+  jsr PpuRenderOn
+  jmp @loop_done
 
-@do_over:
-  jsr FC_PpuOff
-  jsr FC_DrawOver
-  jsr FC_PpuOn
-  jmp @loop_end
+@do_go:
+  jsr PpuRenderOff
+  jsr DrawGameOver
+  jsr PpuRenderOn
+  jmp @loop_done
 
 @do_pause:
-  jsr FC_PpuOff
-  jsr FC_DrawPause
-  jsr FC_PpuOn
-  jmp @loop_end
+  jsr PpuRenderOff
+  jsr DrawPauseOverlay
+  jsr PpuRenderOn
+  jmp @loop_done
 
 @do_clrp:
-  jsr FC_PpuOff
-  jsr FC_ClearPause
-  jsr FC_PpuOn
+  jsr PpuRenderOff
+  jsr ClearPauseOverlay
+  jsr PpuRenderOn
 
-@loop_end:
-  jmp FC_Loop
+@loop_done:
+  jmp MainLoop
 
 NMI:
   pha
@@ -228,14 +225,14 @@ NMI:
 
   lda #$00
   sta $2003
-  lda #>fc_oam
+  lda #>oam_buf
   sta $4014
 
-  inc fc_anim
-  jsr FC_NextRNG
-  jsr FC_ReadPads
+  inc anim_tick
+  jsr NextRNG
+  jsr ReadControllers
 
-  lda fc_state
+  lda game_state
   beq @st_boot
   cmp #$01
   beq @st_menu
@@ -243,117 +240,121 @@ NMI:
   beq @st_play
   cmp #$03
   beq @st_pause
-  jmp @st_over
+  jmp @st_gameover
 
 @st_boot:
-  lda fc_pad1_new
+  lda pad1_new
   and #%00010000
-  beq @exit
+  beq @nmi_end
   lda #$01
-  sta fc_state
+  sta game_state
   lda #$02
-  sta fc_draw_req
-  jmp @exit
+  sta ppu_draw_req
+  jmp @nmi_end
 
 @st_menu:
-  lda fc_pad1_new
+  lda pad1_new
   and #%00100000
-  beq @m_pat
-  lda fc_mode
+  beq @chk_pat
+  lda game_mode
   eor #$01
-  sta fc_mode
+  sta game_mode
   lda #$02
-  sta fc_draw_req
-@m_pat:
-  lda fc_pad1_new
+  sta ppu_draw_req
+@chk_pat:
+  lda pad1_new
   and #%10000000
-  beq @m_go
-  lda fc_bee1_pat
+  beq @chk_start
+  lda bee1_pattern
   eor #$01
-  sta fc_bee1_pat
+  sta bee1_pattern
   lda #$02
-  sta fc_draw_req
-@m_go:
-  lda fc_pad1_new
+  sta ppu_draw_req
+@chk_start:
+  lda pad1_new
   and #%00010000
-  beq @exit
-  jsr FC_StartGame
-  jmp @exit
+  beq @nmi_end
+  jsr StartNewGame
+  jmp @nmi_end
 
 @st_play:
-  lda fc_pad1_new
+  lda pad1_new
   and #%00010000
-  beq @run
+  beq @run_play
   lda #$03
-  sta fc_state
+  sta game_state
   lda #$00
-  sta fc_pause_sel
+  sta pause_sel
   lda #$05
-  sta fc_draw_req
-  jmp @exit
+  sta ppu_draw_req
+  jmp @nmi_end
 
-@run:
-  jsr FC_UpdateTimer
-  jsr FC_UpdateLifeRegen
-  lda fc_state
+@run_play:
+  jsr UpdateTimer
+  jsr UpdateLifeRegen
+  lda game_state
   cmp #$02
-  bne @exit
-  jsr FC_UpdateBees
-  jsr FC_UpdateItems
-  jsr FC_UpdateFlies
-  jsr FC_CheckHits
-  jsr FC_RenderAll
-  lda fc_anim
+  beq @play_active
+  jmp @nmi_end
+@play_active:
+  jsr UpdateBees
+  jsr UpdateItems
+  jsr UpdateFlies
+  jsr CheckCollisions
+  jsr RenderSprites
+  lda anim_tick
   and #$07
-  bne @exit
-  jsr FC_UpdateLiveHud
-  jmp @exit
+  beq @upd_hud
+  jmp @nmi_end
+@upd_hud:
+  jsr UpdateLiveHud
+  jmp @nmi_end
 
 @st_pause:
-  lda fc_pad1_new
+  lda pad1_new
   and #%00100000
-  beq @p_ok
-  lda fc_pause_sel
+  beq @chk_p_ok
+  lda pause_sel
   eor #$01
-  sta fc_pause_sel
+  sta pause_sel
   lda #$05
-  sta fc_draw_req
-@p_ok:
-  lda fc_pad1_new
+  sta ppu_draw_req
+@chk_p_ok:
+  lda pad1_new
   and #%00010000
-  beq @exit
-  lda fc_pause_sel
-  beq @p_res
+  beq @nmi_end
+  lda pause_sel
+  beq @do_resume
   lda #$01
-  sta fc_state
-  jsr FC_HideSprites
+  sta game_state
+  jsr HideAllSprites
   lda #$02
-  sta fc_draw_req
-  jmp @exit
-@p_res:
+  sta ppu_draw_req
+  jmp @nmi_end
+@do_resume:
   lda #$02
-  sta fc_state
+  sta game_state
   lda #$06
-  sta fc_draw_req
-  jmp @exit
+  sta ppu_draw_req
+  jmp @nmi_end
 
-@st_over:
-  lda fc_pad1_new
+@st_gameover:
+  lda pad1_new
   and #%00010000
-  beq @exit
+  beq @nmi_end
   lda #$01
-  sta fc_state
-  jsr FC_HideSprites
+  sta game_state
+  jsr HideAllSprites
   lda #$02
-  sta fc_draw_req
+  sta ppu_draw_req
 
-@exit:
+@nmi_end:
   lda $2002
   lda #$00
   sta $2005
   sta $2005
   lda #$01
-  sta fc_nmi_ready
+  sta nmi_ready
   pla
   tay
   pla
@@ -361,12 +362,12 @@ NMI:
   pla
   rti
 
-FC_PpuOff:
+PpuRenderOff:
   lda #$00
   sta $2001
   rts
 
-FC_PpuOn:
+PpuRenderOn:
   lda $2002
   lda #$00
   sta $2005
@@ -375,676 +376,690 @@ FC_PpuOn:
   sta $2001
   rts
 
-FC_ResetLifeRegen:
+ResetLifeRegenTimer:
   lda #<300
-  sta fc_regen_ticks
+  sta regen_ticks
   lda #>300
-  sta fc_regen_ticks+1
+  sta regen_ticks+1
   rts
 
-FC_UpdateLifeRegen:
-  lda fc_regen_ticks
-  bne @dec_r
-  lda fc_regen_ticks+1
-  beq @give_life
-  dec fc_regen_ticks+1
-@dec_r:
-  dec fc_regen_ticks
+UpdateLifeRegen:
+  lda regen_ticks
+  bne @dec_r_lo
+  lda regen_ticks+1
+  beq @grant_regen_life
+  dec regen_ticks+1
+@dec_r_lo:
+  dec regen_ticks
   rts
-@give_life:
-  lda fc_b1_alive
-  beq @chk_b2
-  lda fc_b1_lives
+@grant_regen_life:
+  lda bee1_alive
+  beq @chk_b2_regen
+  lda bee1_lives
   cmp #9
-  bcs @chk_b2
-  inc fc_b1_lives
-@chk_b2:
-  lda fc_b2_alive
-  beq @reset_r
-  lda fc_b2_lives
+  bcs @chk_b2_regen
+  inc bee1_lives
+@chk_b2_regen:
+  lda bee2_alive
+  beq @restart_regen
+  lda bee2_lives
   cmp #9
-  bcs @reset_r
-  inc fc_b2_lives
-@reset_r:
-  jsr FC_ResetLifeRegen
+  bcs @restart_regen
+  inc bee2_lives
+@restart_regen:
+  jsr ResetLifeRegenTimer
   rts
 
-FC_StartGame:
+StartNewGame:
   lda #$02
-  sta fc_state
+  sta game_state
   lda #$00
-  sta fc_p1_score_lo
-  sta fc_p1_score_hi
-  sta fc_p2_score_lo
-  sta fc_p2_score_hi
-  sta fc_b1_meter
-  sta fc_b2_meter
-  jsr FC_ResetLifeRegen
+  sta p1_score_lo
+  sta p1_score_hi
+  sta p2_score_lo
+  sta p2_score_hi
+  sta bee1_meter
+  sta bee2_meter
+  jsr ResetLifeRegenTimer
 
   lda #$03
-  sta fc_b1_lives
+  sta bee1_lives
   lda #$01
-  sta fc_b1_alive
+  sta bee1_alive
   lda #56
-  sta fc_b1_x
+  sta bee1_x
   lda #104
-  sta fc_b1_y
+  sta bee1_y
 
-  lda fc_mode
-  bne @race_init
+  lda game_mode
+  bne @setup_race
 
   lda #$00
-  sta fc_b2_alive
-  sta fc_b2_lives
+  sta bee2_alive
+  sta bee2_lives
   lda #<900
-  sta fc_timer
+  sta timer_ticks
   lda #>900
-  sta fc_timer+1
-  jmp @spawn_all
+  sta timer_ticks+1
+  jmp @init_ent
 
-@race_init:
+@setup_race:
   lda #$01
-  sta fc_b2_alive
+  sta bee2_alive
   lda #$03
-  sta fc_b2_lives
+  sta bee2_lives
   lda #56
-  sta fc_b1_x
+  sta bee1_x
   lda #80
-  sta fc_b1_y
+  sta bee1_y
   lda #56
-  sta fc_b2_x
+  sta bee2_x
   lda #152
-  sta fc_b2_y
+  sta bee2_y
 
-  jsr FC_NextRNG
+  jsr NextRNG
   and #$01
-  sta fc_p1_random
+  sta p1_is_p1
 
-  jsr FC_NextRNG
+  jsr NextRNG
   and #$01
-  sta fc_bee1_pat
+  sta bee1_pattern
   eor #$01
-  sta fc_bee2_pat
+  sta bee2_pattern
 
   lda #<1050
-  sta fc_timer
+  sta timer_ticks
   lda #>1050
-  sta fc_timer+1
+  sta timer_ticks+1
 
-@spawn_all:
+@init_ent:
   ldx #$03
 @il:
   lda #$01
-  sta fc_item_act, x
-  jsr FC_SpawnItem
+  sta item_active, x
+  jsr SpawnItem
   dex
   bpl @il
 
   ldx #$02
 @fl:
   lda #$01
-  sta fc_fly_act, x
-  jsr FC_SpawnFly
+  sta fly_active, x
+  jsr SpawnFly
   dex
   bpl @fl
 
   lda #$03
-  sta fc_draw_req
+  sta ppu_draw_req
   rts
 
-FC_SpawnItem:
-  jsr FC_NextRNG
+SpawnItem:
+  jsr NextRNG
   and #$7F
   clc
   adc #112
-  sta fc_item_x, x
-  jsr FC_NextRNG
+  sta item_x, x
+  jsr NextRNG
   and #$7F
   clc
   adc #48
-  sta fc_item_y, x
+  sta item_y, x
 
-  jsr FC_NextRNG
-@m100:
+  jsr NextRNG
+@mod100:
   cmp #100
   bcc @rolled
   sec
   sbc #100
-  jmp @m100
+  jmp @mod100
 @rolled:
   cmp #2
-  bcc @dia
+  bcc @s_dia
   cmp #7
-  bcc @ing
+  bcc @s_ing
   cmp #30
-  bcc @gld
+  bcc @s_gld
   cmp #60
-  bcc @slv
+  bcc @s_slv
   lda #$00
-  jmp @save
-@dia:
+  jmp @s_done
+@s_dia:
   lda #$04
-  jmp @save
-@ing:
+  jmp @s_done
+@s_ing:
   lda #$03
-  jmp @save
-@gld:
+  jmp @s_done
+@s_gld:
   lda #$02
-  jmp @save
-@slv:
+  jmp @s_done
+@s_slv:
   lda #$01
-@save:
-  sta fc_item_kind, x
+@s_done:
+  sta item_type, x
   rts
 
-FC_SpawnFly:
-  jsr FC_NextRNG
+SpawnFly:
+  jsr NextRNG
   and #$7F
   clc
   adc #120
-  sta fc_fly_x, x
-  jsr FC_NextRNG
+  sta fly_x, x
+  jsr NextRNG
   and #$7F
   clc
   adc #48
-  sta fc_fly_y, x
-  jsr FC_NextRNG
+  sta fly_y, x
+  jsr NextRNG
   and #$01
   clc
   adc #$01
-  sta fc_fly_spd, x
+  sta fly_spd, x
   rts
 
-FC_UpdateTimer:
-  lda fc_timer
-  bne @dec
-  lda fc_timer+1
-  beq @exp
-  dec fc_timer+1
-@dec:
-  dec fc_timer
+UpdateTimer:
+  lda timer_ticks
+  bne @dec_lo
+  lda timer_ticks+1
+  beq @time_expired
+  dec timer_ticks+1
+@dec_lo:
+  dec timer_ticks
   rts
-@exp:
+@time_expired:
   lda #$04
-  sta fc_state
+  sta game_state
   lda #$04
-  sta fc_draw_req
+  sta ppu_draw_req
   rts
 
-FC_UpdateBees:
-  lda fc_b1_alive
+UpdateBees:
+  lda bee1_alive
   bne @do_b1
-  jmp @b2
+  jmp @move_b2
 
 @do_b1:
-  lda fc_mode
-  beq @p1_1
-  lda fc_p1_random
-  bne @p1_1
-  lda fc_pad2
-  jmp @c1
-@p1_1:
-  lda fc_pad1
-@c1:
-  sta fc_t1
+  lda game_mode
+  beq @b1_p1
+  lda p1_is_p1
+  bne @b1_p1
+  lda pad2
+  jmp @b1_ctrl
+@b1_p1:
+  lda pad1
+@b1_ctrl:
+  sta temp1
 
-  lda fc_anim
+  lda anim_tick
   and #$03
-  bne @d1
-  inc fc_b1_x
-@d1:
-  lda fc_t1
+  bne @b1_dpad
+  inc bee1_x
+@b1_dpad:
+  lda temp1
   and #%00001000
-  beq @d1_d
-  dec fc_b1_y
-  dec fc_b1_y
-@d1_d:
-  lda fc_t1
+  beq @b1_dn
+  dec bee1_y
+  dec bee1_y
+@b1_dn:
+  lda temp1
   and #%00000100
-  beq @d1_l
-  inc fc_b1_y
-  inc fc_b1_y
-@d1_l:
-  lda fc_t1
+  beq @b1_lt
+  inc bee1_y
+  inc bee1_y
+@b1_lt:
+  lda temp1
   and #%00000010
-  beq @d1_r
-  dec fc_b1_x
-  dec fc_b1_x
-@d1_r:
-  lda fc_t1
+  beq @b1_rt
+  dec bee1_x
+  dec bee1_x
+@b1_rt:
+  lda temp1
   and #%00000001
-  beq @cl1
-  inc fc_b1_x
-  inc fc_b1_x
+  beq @b1_clamp
+  inc bee1_x
+  inc bee1_x
 
-@cl1:
-  lda fc_b1_x
+@b1_clamp:
+  lda bee1_x
   cmp #16
-  bcs @x1m
+  bcs @b1_xmax
   lda #16
-@x1m:
+@b1_xmax:
   cmp #232
-  bcc @x1o
+  bcc @b1_xok
   lda #232
-@x1o:
-  sta fc_b1_x
+@b1_xok:
+  sta bee1_x
 
-  lda fc_b1_y
+  lda bee1_y
   cmp #40
-  bcs @y1m
+  bcs @b1_ymax
   lda #40
-@y1m:
+@b1_ymax:
   cmp #214
-  bcc @y1o
+  bcc @b1_yok
   lda #214
-@y1o:
-  sta fc_b1_y
+@b1_yok:
+  sta bee1_y
 
-@b2:
-  lda fc_b2_alive
+@move_b2:
+  lda bee2_alive
   bne @do_b2
-  jmp @done
+  jmp @done_bees
 
 @do_b2:
-  lda fc_p1_random
-  bne @p2_2
-  lda fc_pad1
-  jmp @c2
-@p2_2:
-  lda fc_pad2
-@c2:
-  sta fc_t1
+  lda p1_is_p1
+  bne @b2_p2
+  lda pad1
+  jmp @b2_ctrl
+@b2_p2:
+  lda pad2
+@b2_ctrl:
+  sta temp1
 
-  lda fc_anim
+  lda anim_tick
   and #$03
-  bne @d2
-  inc fc_b2_x
-@d2:
-  lda fc_t1
+  bne @b2_dpad
+  inc bee2_x
+@b2_dpad:
+  lda temp1
   and #%00001000
-  beq @d2_d
-  dec fc_b2_y
-  dec fc_b2_y
-@d2_d:
-  lda fc_t1
+  beq @b2_dn
+  dec bee2_y
+  dec bee2_y
+@b2_dn:
+  lda temp1
   and #%00000100
-  beq @d2_l
-  inc fc_b2_y
-  inc fc_b2_y
-@d2_l:
-  lda fc_t1
+  beq @b2_lt
+  inc bee2_y
+  inc bee2_y
+@b2_lt:
+  lda temp1
   and #%00000010
-  beq @d2_r
-  dec fc_b2_x
-  dec fc_b2_x
-@d2_r:
-  lda fc_t1
+  beq @b2_rt
+  dec bee2_x
+  dec bee2_x
+@b2_rt:
+  lda temp1
   and #%00000001
-  beq @cl2
-  inc fc_b2_x
-  inc fc_b2_x
+  beq @b2_clamp
+  inc bee2_x
+  inc bee2_x
 
-@cl2:
-  lda fc_b2_x
+@b2_clamp:
+  lda bee2_x
   cmp #16
-  bcs @x2m
+  bcs @b2_xmax
   lda #16
-@x2m:
+@b2_xmax:
   cmp #232
-  bcc @x2o
+  bcc @b2_xok
   lda #232
-@x2o:
-  sta fc_b2_x
+@b2_xok:
+  sta bee2_x
 
-  lda fc_b2_y
+  lda bee2_y
   cmp #40
-  bcs @y2m
+  bcs @b2_ymax
   lda #40
-@y2m:
+@b2_ymax:
   cmp #214
-  bcc @y2o
+  bcc @b2_yok
   lda #214
-@y2o:
-  sta fc_b2_y
+@b2_yok:
+  sta bee2_y
 
-@done:
+@done_bees:
   rts
 
-FC_UpdateItems:
+UpdateItems:
   ldx #$03
 @l:
-  dec fc_item_x, x
-  lda fc_item_x, x
+  dec item_x, x
+  lda item_x, x
   cmp #12
   bcs @n
-  jsr FC_SpawnItem
+  jsr SpawnItem
 @n:
   dex
   bpl @l
   rts
 
-FC_UpdateFlies:
+UpdateFlies:
   ldx #$02
 @l:
-  lda fc_fly_x, x
+  lda fly_x, x
   sec
-  sbc fc_fly_spd, x
-  sta fc_fly_x, x
+  sbc fly_spd, x
+  sta fly_x, x
 
-  lda fc_anim
+  lda anim_tick
   lsr a
   clc
-  adc fc_fly_x, x
+  adc fly_x, x
   and #$03
-  beq @up
+  beq @dart_up
   cmp #$02
-  bne @edge
-  inc fc_fly_y, x
-  jmp @edge
-@up:
-  dec fc_fly_y, x
-@edge:
-  lda fc_fly_y, x
+  bne @chk_edge
+  inc fly_y, x
+  jmp @chk_edge
+@dart_up:
+  dec fly_y, x
+@chk_edge:
+  lda fly_y, x
   cmp #40
-  bcs @ym
+  bcs @fy_max
   lda #40
-@ym:
+@fy_max:
   cmp #212
-  bcc @yo
+  bcc @fy_ok
   lda #212
-@yo:
-  sta fc_fly_y, x
+@fy_ok:
+  sta fly_y, x
 
-  lda fc_fly_x, x
+  lda fly_x, x
   cmp #12
   bcs @n
-  jsr FC_SpawnFly
+  jsr SpawnFly
 @n:
   dex
   bpl @l
   rts
 
-FC_CheckHits:
-  lda fc_b1_alive
-  beq @ch2
-  lda fc_b1_x
-  sta fc_t2
-  lda fc_b1_y
-  sta fc_t3
+CheckCollisions:
+  lda bee1_alive
+  bne @do_col1
+  jmp @chk_b2
+@do_col1:
+  lda bee1_x
+  sta temp2
+  lda bee1_y
+  sta temp3
 
   ldx #$03
 @i1:
-  lda fc_item_x, x
+  lda item_x, x
   sec
-  sbc fc_t2
+  sbc temp2
   clc
   adc #8
   cmp #18
-  bcs @i1n
-  lda fc_item_y, x
+  bcs @i1_n
+  lda item_y, x
   sec
-  sbc fc_t3
+  sbc temp3
   clc
   adc #8
   cmp #18
-  bcs @i1n
-  jsr FC_AddB1
-  jsr FC_SpawnItem
-@i1n:
+  bcs @i1_n
+  jsr AwardBee1
+  jsr SpawnItem
+@i1_n:
   dex
   bpl @i1
 
   ldx #$02
 @f1:
-  lda fc_fly_x, x
+  lda fly_x, x
   sec
-  sbc fc_t2
+  sbc temp2
   clc
   adc #10
   cmp #20
-  bcs @f1n
-  lda fc_fly_y, x
+  bcs @f1_n
+  lda fly_y, x
   sec
-  sbc fc_t3
+  sbc temp3
   clc
   adc #10
   cmp #20
-  bcs @f1n
-  jsr FC_HitB1
-  jsr FC_SpawnFly
-@f1n:
+  bcs @f1_n
+  jsr HitBee1
+  jsr SpawnFly
+@f1_n:
   dex
   bpl @f1
 
-@ch2:
-  lda fc_b2_alive
-  beq @end
-  lda fc_b2_x
-  sta fc_t2
-  lda fc_b2_y
-  sta fc_t3
+@chk_b2:
+  lda bee2_alive
+  bne @do_col2
+  jmp @col_end
+@do_col2:
+  lda bee2_x
+  sta temp2
+  lda bee2_y
+  sta temp3
 
   ldx #$03
 @i2:
-  lda fc_item_x, x
+  lda item_x, x
   sec
-  sbc fc_t2
+  sbc temp2
   clc
   adc #8
   cmp #18
-  bcs @i2n
-  lda fc_item_y, x
+  bcs @i2_n
+  lda item_y, x
   sec
-  sbc fc_t3
+  sbc temp3
   clc
   adc #8
   cmp #18
-  bcs @i2n
-  jsr FC_AddB2
-  jsr FC_SpawnItem
-@i2n:
+  bcs @i2_n
+  jsr AwardBee2
+  jsr SpawnItem
+@i2_n:
   dex
   bpl @i2
 
   ldx #$02
 @f2:
-  lda fc_fly_x, x
+  lda fly_x, x
   sec
-  sbc fc_t2
+  sbc temp2
   clc
   adc #10
   cmp #20
-  bcs @f2n
-  lda fc_fly_y, x
+  bcs @f2_n
+  lda fly_y, x
   sec
-  sbc fc_t3
+  sbc temp3
   clc
   adc #10
   cmp #20
-  bcs @f2n
-  jsr FC_HitB2
-  jsr FC_SpawnFly
-@f2n:
+  bcs @f2_n
+  jsr HitBee2
+  jsr SpawnFly
+@f2_n:
   dex
   bpl @f2
 
-@end:
+@col_end:
   rts
 
-FC_AddB1:
-  ldy fc_item_kind, x
-  lda FC_LootPts, y
-  sta fc_t1
+AwardBee1:
+  ldy item_type, x
+  lda ItemPointsTable, y
+  sta temp1
 
-  lda fc_p1_score_lo
+  lda p1_score_lo
   clc
-  adc fc_t1
-  sta fc_p1_score_lo
-  lda fc_p1_score_hi
+  adc temp1
+  sta p1_score_lo
+  lda p1_score_hi
   adc #$00
-  sta fc_p1_score_hi
+  sta p1_score_hi
 
-  lda fc_alltime_lo
-  clc
-  adc fc_t1
-  sta fc_alltime_lo
-  lda fc_alltime_hi
-  adc #$00
-  sta fc_alltime_hi
+  jsr AddToAllTimeAndHigh1
 
-  lda fc_p1_score_hi
-  cmp fc_high_hi
-  bcc @m1
-  bne @s1
-  lda fc_p1_score_lo
-  cmp fc_high_lo
-  bcc @m1
-@s1:
-  lda fc_p1_score_lo
-  sta fc_high_lo
-  lda fc_p1_score_hi
-  sta fc_high_hi
-@m1:
-  inc fc_b1_meter
-  lda fc_b1_meter
+  inc bee1_meter
+  lda bee1_meter
   cmp #5
   bcc @r
   lda #$00
-  sta fc_b1_meter
-  lda fc_b1_lives
+  sta bee1_meter
+  lda bee1_lives
   clc
   adc #$02
   cmp #10
   bcc @st_l1
   lda #9
 @st_l1:
-  sta fc_b1_lives
+  sta bee1_lives
 @r:
   rts
 
-FC_AddB2:
-  ldy fc_item_kind, x
-  lda FC_LootPts, y
-  sta fc_t1
+AwardBee2:
+  ldy item_type, x
+  lda ItemPointsTable, y
+  sta temp1
 
-  lda fc_p2_score_lo
+  lda p2_score_lo
   clc
-  adc fc_t1
-  sta fc_p2_score_lo
-  lda fc_p2_score_hi
+  adc temp1
+  sta p2_score_lo
+  lda p2_score_hi
   adc #$00
-  sta fc_p2_score_hi
+  sta p2_score_hi
 
-  lda fc_alltime_lo
-  clc
-  adc fc_t1
-  sta fc_alltime_lo
-  lda fc_alltime_hi
-  adc #$00
-  sta fc_alltime_hi
+  jsr AddToAllTimeAndHigh2
 
-  lda fc_p2_score_hi
-  cmp fc_high_hi
-  bcc @m2
-  bne @s2
-  lda fc_p2_score_lo
-  cmp fc_high_lo
-  bcc @m2
-@s2:
-  lda fc_p2_score_lo
-  sta fc_high_lo
-  lda fc_p2_score_hi
-  sta fc_high_hi
-@m2:
-  inc fc_b2_meter
-  lda fc_b2_meter
+  inc bee2_meter
+  lda bee2_meter
   cmp #5
   bcc @r
   lda #$00
-  sta fc_b2_meter
-  lda fc_b2_lives
+  sta bee2_meter
+  lda bee2_lives
   clc
   adc #$02
   cmp #10
   bcc @st_l2
   lda #9
 @st_l2:
-  sta fc_b2_lives
+  sta bee2_lives
 @r:
   rts
 
-FC_HitB1:
-  dec fc_b1_lives
+AddToAllTimeAndHigh1:
+  lda alltime_lo
+  clc
+  adc temp1
+  sta alltime_lo
+  lda alltime_hi
+  adc #$00
+  sta alltime_hi
+
+  lda p1_score_hi
+  cmp high_score_hi
+  bcc @ret
+  bne @set
+  lda p1_score_lo
+  cmp high_score_lo
+  bcc @ret
+@set:
+  lda p1_score_lo
+  sta high_score_lo
+  lda p1_score_hi
+  sta high_score_hi
+@ret:
+  rts
+
+AddToAllTimeAndHigh2:
+  lda alltime_lo
+  clc
+  adc temp1
+  sta alltime_lo
+  lda alltime_hi
+  adc #$00
+  sta alltime_hi
+
+  lda p2_score_hi
+  cmp high_score_hi
+  bcc @ret
+  bne @set
+  lda p2_score_lo
+  cmp high_score_lo
+  bcc @ret
+@set:
+  lda p2_score_lo
+  sta high_score_lo
+  lda p2_score_hi
+  sta high_score_hi
+@ret:
+  rts
+
+HitBee1:
+  dec bee1_lives
   bne @r
   lda #$00
-  sta fc_b1_alive
-  lda fc_mode
-  bne @ov
-  lda fc_b2_alive
+  sta bee1_alive
+  lda game_mode
+  bne @over
+  lda bee2_alive
   bne @r
-@ov:
+@over:
   lda #$04
-  sta fc_state
+  sta game_state
   lda #$04
-  sta fc_draw_req
+  sta ppu_draw_req
 @r:
   rts
 
-FC_HitB2:
-  dec fc_b2_lives
+HitBee2:
+  dec bee2_lives
   bne @r
   lda #$00
-  sta fc_b2_alive
-  lda fc_mode
-  bne @ov
-  lda fc_b1_alive
+  sta bee2_alive
+  lda game_mode
+  bne @over
+  lda bee1_alive
   bne @r
-@ov:
+@over:
   lda #$04
-  sta fc_state
+  sta game_state
   lda #$04
-  sta fc_draw_req
+  sta ppu_draw_req
 @r:
   rts
 
-FC_RenderAll:
-  jsr FC_HideSprites
+RenderSprites:
+  jsr HideAllSprites
   ldy #$00
 
-  lda fc_b1_alive
+  lda bee1_alive
   beq @rb2
-  lda fc_b1_x
-  sta fc_t2
-  lda fc_b1_y
-  sta fc_t3
-  lda fc_bee1_pat
-  jsr FC_PutBee
+  lda bee1_x
+  sta temp2
+  lda bee1_y
+  sta temp3
+  lda bee1_pattern
+  jsr DrawBeeOAM
 
 @rb2:
-  lda fc_b2_alive
-  beq @ri
-  lda fc_b2_x
-  sta fc_t2
-  lda fc_b2_y
-  sta fc_t3
-  lda fc_bee2_pat
-  jsr FC_PutBee
+  lda bee2_alive
+  beq @ritems
+  lda bee2_x
+  sta temp2
+  lda bee2_y
+  sta temp3
+  lda bee2_pattern
+  jsr DrawBeeOAM
 
-@ri:
+@ritems:
   ldx #$03
 @il:
-  lda fc_item_act, x
+  lda item_active, x
   beq @in
-  lda fc_item_y, x
-  sta fc_oam, y
-  lda fc_item_kind, x
+  lda item_y, x
+  sta oam_buf, y
+  lda item_type, x
   clc
   adc #$05
-  sta fc_oam+1, y
+  sta oam_buf+1, y
   lda #$02
-  sta fc_oam+2, y
-  lda fc_item_x, x
-  sta fc_oam+3, y
+  sta oam_buf+2, y
+  lda item_x, x
+  sta oam_buf+3, y
   iny
   iny
   iny
@@ -1053,168 +1068,168 @@ FC_RenderAll:
   dex
   bpl @il
 
-@rf:
+@rflies:
   ldx #$02
 @fl:
-  lda fc_fly_act, x
+  lda fly_active, x
   beq @fn
-  lda fc_fly_x, x
-  sta fc_t2
-  lda fc_fly_y, x
-  sta fc_t3
-  jsr FC_PutRealisticFly
+  lda fly_x, x
+  sta temp2
+  lda fly_y, x
+  sta temp3
+  jsr DrawRealisticFlyOAM
 @fn:
   dex
   bpl @fl
   rts
 
-FC_PutBee:
-  sta fc_t1
-  lda fc_anim
+DrawBeeOAM:
+  sta temp1
+  lda anim_tick
   and #$04
   lsr a
   lsr a
-  sta fc_val_lo
+  sta val_lo
 
-  lda fc_t3
+  lda temp3
   sec
   sbc #$08
   clc
-  adc fc_val_lo
-  sta fc_oam, y
+  adc val_lo
+  sta oam_buf, y
   lda #$01
-  sta fc_oam+1, y
-  lda fc_t1
-  sta fc_oam+2, y
-  lda fc_t2
-  sta fc_oam+3, y
+  sta oam_buf+1, y
+  lda temp1
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
+  lda temp3
   sec
   sbc #$08
   clc
-  adc fc_val_lo
-  sta fc_oam, y
+  adc val_lo
+  sta oam_buf, y
   lda #$02
-  sta fc_oam+1, y
-  lda fc_t1
-  sta fc_oam+2, y
-  lda fc_t2
+  sta oam_buf+1, y
+  lda temp1
+  sta oam_buf+2, y
+  lda temp2
   clc
   adc #$08
-  sta fc_oam+3, y
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
-  sta fc_oam, y
+  lda temp3
+  sta oam_buf, y
   lda #$03
-  sta fc_oam+1, y
-  lda fc_t1
-  sta fc_oam+2, y
-  lda fc_t2
-  sta fc_oam+3, y
+  sta oam_buf+1, y
+  lda temp1
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
-  sta fc_oam, y
+  lda temp3
+  sta oam_buf, y
   lda #$04
-  sta fc_oam+1, y
-  lda fc_t1
-  sta fc_oam+2, y
-  lda fc_t2
+  sta oam_buf+1, y
+  lda temp1
+  sta oam_buf+2, y
+  lda temp2
   clc
   adc #$08
-  sta fc_oam+3, y
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
   rts
 
-FC_PutRealisticFly:
-  lda fc_anim
+DrawRealisticFlyOAM:
+  lda anim_tick
   and #$02
   lsr a
-  sta fc_val_lo
+  sta val_lo
 
-  lda fc_t3
+  lda temp3
   sec
   sbc #$08
-  sta fc_oam, y
+  sta oam_buf, y
   lda #$0A
-  sta fc_oam+1, y
+  sta oam_buf+1, y
   lda #$03
-  sta fc_oam+2, y
-  lda fc_t2
-  sta fc_oam+3, y
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
+  lda temp3
   sec
   sbc #$08
   clc
-  adc fc_val_lo
-  sta fc_oam, y
+  adc val_lo
+  sta oam_buf, y
   lda #$0B
-  sta fc_oam+1, y
+  sta oam_buf+1, y
   lda #$03
-  sta fc_oam+2, y
-  lda fc_t2
+  sta oam_buf+2, y
+  lda temp2
   clc
   adc #$08
-  sta fc_oam+3, y
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
-  sta fc_oam, y
+  lda temp3
+  sta oam_buf, y
   lda #$0C
-  sta fc_oam+1, y
+  sta oam_buf+1, y
   lda #$03
-  sta fc_oam+2, y
-  lda fc_t2
-  sta fc_oam+3, y
+  sta oam_buf+2, y
+  lda temp2
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
 
-  lda fc_t3
-  sta fc_oam, y
+  lda temp3
+  sta oam_buf, y
   lda #$0D
-  sta fc_oam+1, y
+  sta oam_buf+1, y
   lda #$03
-  sta fc_oam+2, y
-  lda fc_t2
+  sta oam_buf+2, y
+  lda temp2
   clc
   adc #$08
-  sta fc_oam+3, y
+  sta oam_buf+3, y
   iny
   iny
   iny
   iny
   rts
 
-FC_HideSprites:
+HideAllSprites:
   ldx #$00
   lda #$FE
 @l:
-  sta fc_oam, x
+  sta oam_buf, x
   inx
   inx
   inx
@@ -1222,7 +1237,7 @@ FC_HideSprites:
   bne @l
   rts
 
-FC_LoadPalettes:
+LoadPalettes:
   lda $2002
   lda #$3F
   sta $2006
@@ -1230,21 +1245,21 @@ FC_LoadPalettes:
   sta $2006
   ldx #$00
 @l:
-  lda FC_Palette, x
+  lda PaletteTable, x
   sta $2007
   inx
   cpx #32
   bne @l
   rts
 
-FC_DrawBoot:
-  jsr FC_ClrNT
+DrawBootScreen:
+  jsr ClearNametable
   ldx #4
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @b1:
-  lda FC_STR_ORIG, x
+  lda STR_ORIGINAL_COPY, x
   sta $2007
   inx
   cpx #28
@@ -1252,36 +1267,36 @@ FC_DrawBoot:
 
   ldx #7
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @b2:
-  lda FC_STR_KGAMER, x
+  lda STR_KGAMER, x
   sta $2007
   inx
   cpx #28
   bne @b2
 
-  lda FC_IS_ORIGINAL_COPY
-  bne @skip_fc_patch
+  lda IS_ORIGINAL_COPY
+  bne @skip_patch_boot
 
   ldx #10
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @b3:
-  lda FC_PATCH_AUTHOR, x
+  lda PATCH_AUTHOR_SLOT, x
   sta $2007
   inx
   cpx #28
   bne @b3
 
-@skip_fc_patch:
+@skip_patch_boot:
   ldx #13
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @b5:
-  lda FC_STR_VER, x
+  lda STR_VER, x
   sta $2007
   inx
   cpx #28
@@ -1289,24 +1304,24 @@ FC_DrawBoot:
 
   ldx #18
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @b6:
-  lda FC_StrStart, x
+  lda StrPressStart, x
   sta $2007
   inx
   cpx #28
   bne @b6
   rts
 
-FC_DrawMenu:
-  jsr FC_ClrNT
+DrawMainMenu:
+  jsr ClearNametable
   ldx #1
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @m0:
-  lda FC_STR_KGAMER, x
+  lda STR_KGAMER, x
   sta $2007
   inx
   cpx #28
@@ -1314,10 +1329,10 @@ FC_DrawMenu:
 
   ldx #4
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @m1:
-  lda FC_STR_TITLE_1, x
+  lda STR_TITLE_1, x
   sta $2007
   inx
   cpx #28
@@ -1325,10 +1340,10 @@ FC_DrawMenu:
 
   ldx #5
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @m1b:
-  lda FC_STR_TITLE_2, x
+  lda STR_TITLE_2, x
   sta $2007
   inx
   cpx #28
@@ -1336,44 +1351,44 @@ FC_DrawMenu:
 
   ldx #8
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @m2:
-  lda FC_LblHigh, x
+  lda LblHighScore, x
   sta $2007
   inx
   cpx #13
   bne @m2
-  lda fc_high_lo
-  sta fc_val_lo
-  lda fc_high_hi
-  sta fc_val_hi
-  jsr FC_PrintDec16
+  lda high_score_lo
+  sta val_lo
+  lda high_score_hi
+  sta val_hi
+  jsr PrintDec16
 
   ldx #10
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @m3:
-  lda FC_LblAllTime, x
+  lda LblAllTime, x
   sta $2007
   inx
   cpx #15
   bne @m3
-  lda fc_alltime_lo
-  sta fc_val_lo
-  lda fc_alltime_hi
-  sta fc_val_hi
-  jsr FC_PrintDec16
+  lda alltime_lo
+  sta val_lo
+  lda alltime_hi
+  sta val_hi
+  jsr PrintDec16
 
   ldx #13
   ldy #2
-  jsr FC_AddrXY
-  lda fc_mode
+  jsr SetPPUAddr
+  lda game_mode
   bne @show_race
   ldx #$00
 @mn2:
-  lda FC_LblNorm, x
+  lda LblModeNorm, x
   sta $2007
   inx
   cpx #28
@@ -1382,7 +1397,7 @@ FC_DrawMenu:
 @show_race:
   ldx #$00
 @mr:
-  lda FC_LblRace, x
+  lda LblModeRace, x
   sta $2007
   inx
   cpx #28
@@ -1391,74 +1406,74 @@ FC_DrawMenu:
 @mp:
   ldx #15
   ldy #2
-  jsr FC_AddrXY
-  lda fc_bee1_pat
+  jsr SetPPUAddr
+  lda bee1_pattern
   bne @show_by
   ldx #$00
 @pyb2:
-  lda FC_STR_PAT_YB, x
+  lda STR_PATTERN_YB, x
   sta $2007
   inx
   cpx #28
   bne @pyb2
-  jmp @ml
+  jmp @mlic
 @show_by:
   ldx #$00
 @pby:
-  lda FC_STR_PAT_BY, x
+  lda STR_PATTERN_BY, x
   sta $2007
   inx
   cpx #28
   bne @pby
 
-@ml:
-  lda FC_IS_ORIGINAL_COPY
-  bne @skip_fc_user
+@mlic:
+  lda IS_ORIGINAL_COPY
+  bne @skip_menu_user
   ldx #18
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
-@ml2:
-  lda FC_PATCH_USER, x
+@ml:
+  lda PATCH_USER_SLOT, x
   sta $2007
   inx
   cpx #28
-  bne @ml2
+  bne @ml
 
-@skip_fc_user:
+@skip_menu_user:
   ldx #21
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @mh:
-  lda FC_StrHelp, x
+  lda StrMenuHelp, x
   sta $2007
   inx
   cpx #28
   bne @mh
   rts
 
-FC_DrawHudBase:
-  jsr FC_ClrNT
+DrawHudBase:
+  jsr ClearNametable
   ldx #1
   ldy #1
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @h1:
-  lda FC_HudLine1, x
+  lda HudLine1, x
   sta $2007
   inx
   cpx #29
   bne @h1
 
-  lda fc_mode
+  lda game_mode
   beq @done
   ldx #2
   ldy #1
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @h2:
-  lda FC_STR_PAT_YB, x
+  lda STR_PATTERN_YB, x
   sta $2007
   inx
   cpx #28
@@ -1466,214 +1481,214 @@ FC_DrawHudBase:
 @done:
   rts
 
-FC_UpdateLiveHud:
+UpdateLiveHud:
   ldx #1
   ldy #5
-  jsr FC_AddrXY
-  lda fc_p1_score_lo
-  sta fc_val_lo
-  lda fc_p1_score_hi
-  sta fc_val_hi
-  jsr FC_PrintDec16
+  jsr SetPPUAddr
+  lda p1_score_lo
+  sta val_lo
+  lda p1_score_hi
+  sta val_hi
+  jsr PrintDec16
 
   ldx #1
   ldy #13
-  jsr FC_AddrXY
-  lda fc_b1_lives
+  jsr SetPPUAddr
+  lda bee1_lives
   clc
   adc #'0'
   sta $2007
 
   ldx #1
   ldy #17
-  jsr FC_AddrXY
-  jsr FC_CalcRegenSec
-  sta fc_val_lo
+  jsr SetPPUAddr
+  jsr CalcRegenSeconds
+  sta val_lo
   lda #$00
-  sta fc_val_hi
-  jsr FC_PrintDec2
+  sta val_hi
+  jsr PrintDec2
 
   ldx #1
   ldy #22
-  jsr FC_AddrXY
-  jsr FC_CalcSec
-  sta fc_val_lo
+  jsr SetPPUAddr
+  jsr CalcSeconds
+  sta val_lo
   lda #$00
-  sta fc_val_hi
-  jsr FC_PrintDec2
+  sta val_hi
+  jsr PrintDec2
 
-  lda fc_mode
-  beq @end_fc_hud
+  lda game_mode
+  beq @end_hud
   ldx #2
   ldy #14
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   lda #'P'
   sta $2007
   lda #'2'
   sta $2007
   lda #':'
   sta $2007
-  lda fc_b2_lives
+  lda bee2_lives
   clc
   adc #'0'
   sta $2007
   lda #' '
   sta $2007
-  lda fc_p2_score_lo
-  sta fc_val_lo
-  lda fc_p2_score_hi
-  sta fc_val_hi
-  jsr FC_PrintDec16
-@end_fc_hud:
+  lda p2_score_lo
+  sta val_lo
+  lda p2_score_hi
+  sta val_hi
+  jsr PrintDec16
+@end_hud:
   rts
 
-FC_CalcRegenSec:
-  lda fc_regen_ticks
-  sta fc_t1
-  lda fc_regen_ticks+1
-  sta fc_t2
+CalcRegenSeconds:
+  lda regen_ticks
+  sta temp1
+  lda regen_ticks+1
+  sta temp2
   ldx #$00
 @sub60_r:
-  lda fc_t1
+  lda temp1
   sec
   sbc #60
-  sta fc_t3
-  lda fc_t2
+  sta temp3
+  lda temp2
   sbc #$00
   bcc @done_sr
-  sta fc_t2
-  lda fc_t3
-  sta fc_t1
+  sta temp2
+  lda temp3
+  sta temp1
   inx
   jmp @sub60_r
 @done_sr:
   txa
   rts
 
-FC_CalcSec:
-  lda fc_timer
-  sta fc_t1
-  lda fc_timer+1
-  sta fc_t2
+CalcSeconds:
+  lda timer_ticks
+  sta temp1
+  lda timer_ticks+1
+  sta temp2
   ldx #$00
 @sub60:
-  lda fc_t1
+  lda temp1
   sec
   sbc #60
-  sta fc_t3
-  lda fc_t2
+  sta temp3
+  lda temp2
   sbc #$00
   bcc @done_s
-  sta fc_t2
-  lda fc_t3
-  sta fc_t1
+  sta temp2
+  lda temp3
+  sta temp1
   inx
   jmp @sub60
 @done_s:
   txa
   rts
 
-FC_PrintDec16:
+PrintDec16:
   ldx #$04
 @clr_d:
   lda #'0'
-  sta fc_dec_buf, x
+  sta dec_buf, x
   dex
   bpl @clr_d
 
 @d10000:
-  lda fc_val_lo
+  lda val_lo
   sec
   sbc #<10000
-  sta fc_t1
-  lda fc_val_hi
+  sta temp1
+  lda val_hi
   sbc #>10000
   bcc @d1000
-  sta fc_val_hi
-  lda fc_t1
-  sta fc_val_lo
-  inc fc_dec_buf
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf
   jmp @d10000
 
 @d1000:
-  lda fc_val_lo
+  lda val_lo
   sec
   sbc #<1000
-  sta fc_t1
-  lda fc_val_hi
+  sta temp1
+  lda val_hi
   sbc #>1000
   bcc @d100
-  sta fc_val_hi
-  lda fc_t1
-  sta fc_val_lo
-  inc fc_dec_buf+1
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf+1
   jmp @d1000
 
 @d100:
-  lda fc_val_lo
+  lda val_lo
   sec
   sbc #100
-  sta fc_t1
-  lda fc_val_hi
+  sta temp1
+  lda val_hi
   sbc #$00
   bcc @d10
-  sta fc_val_hi
-  lda fc_t1
-  sta fc_val_lo
-  inc fc_dec_buf+2
+  sta val_hi
+  lda temp1
+  sta val_lo
+  inc dec_buf+2
   jmp @d100
 
 @d10:
-  lda fc_val_lo
+  lda val_lo
   sec
   sbc #10
   bcc @d1
-  sta fc_val_lo
-  inc fc_dec_buf+3
+  sta val_lo
+  inc dec_buf+3
   jmp @d10
 @d1:
-  lda fc_val_lo
+  lda val_lo
   clc
   adc #'0'
-  sta fc_dec_buf+4
+  sta dec_buf+4
 
   ldx #$00
 @out_d:
-  lda fc_dec_buf, x
+  lda dec_buf, x
   sta $2007
   inx
   cpx #$05
   bne @out_d
   rts
 
-FC_PrintDec2:
+PrintDec2:
   ldx #'0'
 @t10:
-  lda fc_val_lo
+  lda val_lo
   cmp #10
   bcc @t1
   sec
   sbc #10
-  sta fc_val_lo
+  sta val_lo
   inx
   jmp @t10
 @t1:
   stx $2007
-  lda fc_val_lo
+  lda val_lo
   clc
   adc #'0'
   sta $2007
   rts
 
-FC_DrawPause:
+DrawPauseOverlay:
   ldx #12
   ldy #2
-  jsr FC_AddrXY
-  lda fc_pause_sel
+  jsr SetPPUAddr
+  lda pause_sel
   bne @p_menu
   ldx #$00
 @p1:
-  lda FC_PauseResume, x
+  lda PauseOptResume, x
   sta $2007
   inx
   cpx #28
@@ -1682,17 +1697,17 @@ FC_DrawPause:
 @p_menu:
   ldx #$00
 @p2:
-  lda FC_PauseMenu, x
+  lda PauseOptMenu, x
   sta $2007
   inx
   cpx #28
   bne @p2
   rts
 
-FC_ClearPause:
+ClearPauseOverlay:
   ldx #12
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #28
   lda #' '
 @cp:
@@ -1701,20 +1716,20 @@ FC_ClearPause:
   bne @cp
   rts
 
-FC_DrawOver:
+DrawGameOver:
   ldx #14
   ldy #2
-  jsr FC_AddrXY
+  jsr SetPPUAddr
   ldx #$00
 @go:
-  lda FC_OverText, x
+  lda GameOverText, x
   sta $2007
   inx
   cpx #28
   bne @go
   rts
 
-FC_ClrNT:
+ClearNametable:
   lda $2002
   lda #$20
   sta $2006
@@ -1731,7 +1746,7 @@ FC_ClrNT:
   bne @cn
   rts
 
-FC_AddrXY:
+SetPPUAddr:
   lda $2002
   txa
   asl a
@@ -1739,25 +1754,25 @@ FC_AddrXY:
   asl a
   asl a
   asl a
-  sta fc_t1
+  sta temp1
   tya
-  ora fc_t1
-  sta fc_t1
+  ora temp1
+  sta temp1
   txa
   lsr a
   lsr a
   lsr a
   ora #$20
   sta $2006
-  lda fc_t1
+  lda temp1
   sta $2006
   rts
 
-FC_ReadPads:
-  lda fc_pad1
-  sta fc_pad1_prev
-  lda fc_pad2
-  sta fc_pad2_prev
+ReadControllers:
+  lda pad1
+  sta pad1_prev
+  lda pad2
+  sta pad2_prev
 
   lda #$01
   sta $4016
@@ -1768,61 +1783,61 @@ FC_ReadPads:
 @r:
   lda $4016
   lsr a
-  rol fc_pad1
+  rol pad1
   lda $4017
   lsr a
-  rol fc_pad2
+  rol pad2
   dex
   bne @r
 
-  lda fc_pad1_prev
+  lda pad1_prev
   eor #$FF
-  and fc_pad1
-  sta fc_pad1_new
+  and pad1
+  sta pad1_new
 
-  lda fc_pad2_prev
+  lda pad2_prev
   eor #$FF
-  and fc_pad2
-  sta fc_pad2_new
+  and pad2
+  sta pad2_new
   rts
 
-FC_NextRNG:
-  lda fc_rng+1
+NextRNG:
+  lda rng_seed+1
   lsr a
-  lda fc_rng
+  lda rng_seed
   ror a
-  eor fc_rng+1
-  sta fc_rng+1
+  eor rng_seed+1
+  sta rng_seed+1
   ror a
-  sta fc_rng
+  sta rng_seed
   rts
 
-FC_LootPts:
+ItemPointsTable:
   .byte 15, 25, 50, 75, 100
 
-FC_Palette:
+PaletteTable:
   .byte $0F, $30, $28, $16,  $0F, $2A, $1A, $30,  $0F, $27, $38, $30,  $0F, $11, $21, $30
   .byte $0F, $28, $0F, $30,  $0F, $0F, $28, $30,  $0F, $27, $38, $21,  $0F, $0F, $16, $20
 
-FC_LblHigh:
+LblHighScore:
   .byte "HIGH SCORE:  "
-FC_LblAllTime:
+LblAllTime:
   .byte "ALL-TIME SUM:  "
-FC_LblNorm:
+LblModeNorm:
   .byte "MODE: NORMAL 15.0S - SOLO   "
-FC_LblRace:
+LblModeRace:
   .byte "MODE: BEE RACE 17.5S - 2P   "
-FC_HudLine1:
+HudLine1:
   .byte "SCR:00000 L:3 R:05 T:15     "
-FC_PauseResume:
+PauseOptResume:
   .byte "[RESUME]  MAIN MENU         "
-FC_PauseMenu:
+PauseOptMenu:
   .byte " RESUME  [MAIN MENU]        "
-FC_OverText:
+GameOverText:
   .byte "GAME OVER - START FOR MENU  "
-FC_StrStart:
+StrPressStart:
   .byte "PRESS START - OPEN MENU     "
-FC_StrHelp:
+StrMenuHelp:
   .byte "SEL:MODE A:STRP START:PLAY  "
 
 .segment "VECTORS"
