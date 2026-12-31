@@ -2,7 +2,7 @@
 
 Copyright (c) <2026> <KGAMER GAMES>. All Rights Reserved.
 
-**License Summary:** This is a copyable software license, provided that the user strictly complies with all mandatory conditions set forth by the creator (<CREATOR_OR_STUDIO_NAME>).
+**License Summary:** This is a copyable software license, provided that the user strictly complies with all mandatory conditions set forth by the creator (KGAMER GAMES).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software") strictly from the designated `<FORK BRANCH>` branch of the official repository, to deal in the Software subject to the following mandatory conditions:
 
